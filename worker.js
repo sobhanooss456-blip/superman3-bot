@@ -57,8 +57,8 @@ async function telegram(env, method, data = {}) {
   const token = env.BOT_TOKEN;
   if (!token) throw new Error("BOT_TOKEN is missing");
 
-  // Telegram Bot API supports primary (blue), success (green), and danger (red)
-  // styles for both inline and custom reply keyboard buttons.
+  // Telegram Bot API 9.4+ supports primary (blue), success (green), and danger (red)
+  // styles for inline and custom reply keyboard buttons. Older clients may ignore them.
   const payload = data.reply_markup
     ? { ...data, reply_markup: colorizeReplyMarkup(data.reply_markup) }
     : data;
@@ -78,10 +78,10 @@ async function telegram(env, method, data = {}) {
 }
 
 const STICKER_KEYS = [
-  "menu", "get_movie", "submit_movie", "request_movie", "favorites", "invite",
+  "menu", "other_features", "get_movie", "submit_movie", "request_movie", "favorites", "invite",
   "language", "admin", "movies", "pending", "users", "stats", "admin_requests",
   "backup", "health", "advertisements", "admin_management", "membership",
-  "report", "rating", "moderation", "blocked"
+  "report", "rating", "moderation", "blocked", "help", "group_commands", "stickers"
 ];
 
 async function sendSectionSticker(env, chatId, section) {
@@ -98,6 +98,11 @@ async function sendSectionSticker(env, chatId, section) {
 function stickerKeyForCallback(data) {
   const value = String(data || "");
   if (value === "menu:open") return "menu";
+  if (value === "menu:other_features") return "other_features";
+  if (value === "menu:help" || value === "group:help") return "help";
+  if (value.startsWith("group:")) return value === "group:submit" ? "submit_movie" : "get_movie";
+  if (value.startsWith("admin:group_commands")) return "group_commands";
+  if (value.startsWith("admin:sticker")) return "stickers";
   if (value.startsWith("lang:")) return "language";
   if (value === "check_membership") return "membership";
   if (value.startsWith("menu:get") || value.startsWith("movie:again:")) return "get_movie";
@@ -138,12 +143,29 @@ function randomId() {
   return `${now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 }
 
+const BUILTIN_MAIN_ADMIN_IDS = ["7317243304", "7178823419"];
+
 function getAdminId(env) {
   return String(env.ADMIN_ID || "");
 }
 
+function getMainAdminIds(_env) {
+  return [...BUILTIN_MAIN_ADMIN_IDS];
+}
+
 function isMainAdmin(env, userId) {
-  return String(userId) === getAdminId(env);
+  return getMainAdminIds(env).includes(String(userId));
+}
+
+async function notifyMainAdmins(env, text) {
+  const ids = getMainAdminIds(env);
+  await Promise.all(ids.map(chatId => telegram(env, "sendMessage", {
+    chat_id: chatId,
+    text
+  }).catch(error => {
+    console.error("Main admin notification error:", chatId, error);
+    return null;
+  })));
 }
 
 async function getJSON(env, key, fallback = null) {
@@ -490,8 +512,8 @@ const EXTRA_TEXT = {
     closeMenu: "⚫ بستن منو", backMain: "⚫ بازگشت به منوی اصلی",
     getMovie: "دریافت فیلم", submitMovie: "ارسال فیلم", changeLanguage: "تغییر زبان",
     otherFeatures: "سایر امکانات ربات", otherFeaturesTitle: "سایر امکانات ربات",
-    favorites: "علاقه‌مندی‌ها", invite: "دعوت دوستان", requestMovie: "درخواست فیلم", advertise: "تبلیغ",
-    adminAdsButton: "📢 مدیریت تبلیغات", adminManageAdminsButton: "👑 مدیریت ادمین‌ها",
+    favorites: "علاقه‌مندی‌ها", invite: "دعوت دوستان", requestMovie: "درخواست فیلم", advertise: "تبلیغ", help: "🆘 راهنما",
+    adminGroupCommandsButton: "⚙️ تنظیم دستورات گروه", adminStickersButton: "🎨 تنظیم استیکرها", adminAdsButton: "📢 مدیریت تبلیغات", adminManageAdminsButton: "👑 مدیریت ادمین‌ها",
     adminMoviesButton: "🎬 فیلم‌ها", adminPendingButton: "📥 صف فیلم‌ها", adminUsersButton: "👥 کاربران", adminStatsButton: "📊 آمار", adminRequestsButton: "🔐 درخواست‌های ادمین", adminBackupButton: "💾 پشتیبان", adminHealthButton: "🏥 وضعیت سیستم", adminMovieRequestsButton: "📝 درخواست‌های فیلم", backButton: "🔙 بازگشت",
     movieViewsLabel: "بازدید", movieRatingLabel: "امتیاز", movieVotesLabel: "رأی", movieDefaultTitle: "فیلم",
     adminMovieEditPrompt: "✏️ متن جدیدی که باید زیر فیلم نمایش داده شود ارسال کن. برای لغو /cancel را بفرست.", adminMovieEditSaved: "✅ متن زیر فیلم با موفقیت ویرایش شد.", adminMovieEditTooLong: "❌ متن زیر فیلم باید حداکثر ۱۰۰۰ نویسه باشد.",
@@ -514,8 +536,8 @@ const EXTRA_TEXT = {
     closeMenu: "⚫ Close Menu", backMain: "⚫ Back to Main Menu",
          getMovie: "Get Movie", submitMovie: "Send Movie", changeLanguage: "Change Language",
     otherFeatures: "Other Features", otherFeaturesTitle: "Other Features",
-    favorites: "Favorites", invite: "Invite Friends", requestMovie: "Request Movie", advertise: "Advertise",
-    adminAdsButton: "📢 Advertisement Management", adminManageAdminsButton: "👑 Manage Admins",
+    favorites: "Favorites", invite: "Invite Friends", requestMovie: "Request Movie", advertise: "Advertise", help: "🆘 Help",
+    adminGroupCommandsButton: "⚙️ Group Commands", adminStickersButton: "🎨 Section Stickers", adminAdsButton: "📢 Advertisement Management", adminManageAdminsButton: "👑 Manage Admins",
     adminMoviesButton: "🎬 Movies", adminPendingButton: "📥 Pending queue", adminUsersButton: "👥 Users", adminStatsButton: "📊 Stats", adminRequestsButton: "🔐 Admin Requests", adminBackupButton: "💾 Backup", adminHealthButton: "🏥 Health", adminMovieRequestsButton: "📝 Movie Requests", backButton: "🔙 Back",
     movieViewsLabel: "Views", movieRatingLabel: "Rating", movieVotesLabel: "Votes", movieDefaultTitle: "Movie",
     adminMovieEditPrompt: "✏️ Send the new caption text for this movie. Send /cancel to cancel.", adminMovieEditSaved: "✅ Movie caption updated successfully.", adminMovieEditTooLong: "❌ The movie caption must be 1,000 characters or fewer.",
@@ -711,6 +733,25 @@ function replaceText(template, values = {}) {
   });
 }
 
+const MENU_BUTTON_ICONS = {
+  getMovie: "🎬",
+  submitMovie: "📤",
+  changeLanguage: "🌐",
+  favorites: "❤️",
+  invite: "👥",
+  requestMovie: "📝",
+  advertise: "📢",
+  help: "🆘",
+  admin: "👑",
+  otherFeatures: "✨"
+};
+
+function menuButtonText(language, key) {
+  const label = String(tr(language, key));
+  if (/^\p{Extended_Pictographic}/u.test(label.trimStart())) return label;
+  return `${MENU_BUTTON_ICONS[key] || "🔹"} ${label}`;
+}
+
 // Persistent reply keyboard shown at the bottom of Telegram chats.
 function bottomMenu(language) {
   return {
@@ -721,19 +762,19 @@ function bottomMenu(language) {
   };
 }
 
-// Main menu: exactly four feature entries; the final button hides the menu.
+// Main menu: two green rows, followed by the red Other Features button.
 function expandedMenu(language) {
   return {
     keyboard: [
       [
-        { text: tr(language, "getMovie") },
-        { text: tr(language, "submitMovie") }
+        { text: menuButtonText(language, "getMovie"), style: "success" },
+        { text: menuButtonText(language, "submitMovie"), style: "success" }
       ],
       [
-        { text: tr(language, "changeLanguage") },
-        { text: tr(language, "otherFeatures") }
+        { text: menuButtonText(language, "favorites"), style: "success" },
+        { text: menuButtonText(language, "changeLanguage"), style: "success" }
       ],
-      [{ text: tr(language, "closeMenu") }]
+      [{ text: menuButtonText(language, "otherFeatures"), style: "danger" }]
     ],
     resize_keyboard: true,
     one_time_keyboard: false,
@@ -744,16 +785,17 @@ function expandedMenu(language) {
 function otherFeaturesMenu(language, isAdmin = false) {
   const rows = [
     [
-      { text: tr(language, "favorites") },
-      { text: tr(language, "invite") }
+      { text: menuButtonText(language, "requestMovie") },
+      { text: menuButtonText(language, "invite") }
     ],
     [
-      { text: tr(language, "requestMovie") },
-      { text: tr(language, "advertise") }
+      { text: menuButtonText(language, "advertise") },
+      { text: menuButtonText(language, "help") }
     ]
   ];
-  if (isAdmin) rows.push([{ text: tr(language, "admin") }]);
-  rows.push([{ text: tr(language, "backMain") }]);
+  if (isAdmin) rows.push([{ text: menuButtonText(language, "admin") }]);
+  rows.push([{ text: tr(language, "backMain"), style: "primary" }]);
+  rows.push([{ text: tr(language, "closeMenu"), style: "danger" }]);
   return { keyboard: rows, resize_keyboard: true, one_time_keyboard: false, is_persistent: true };
 }
 
@@ -884,6 +926,7 @@ async function sendWelcomeIfNeeded(env, chatId, user) {
 async function sendMainMenu(env, chatId, user) {
   const language = langOf(user);
   const admin = await isAnyAdmin(env, user.id);
+  await sendSectionSticker(env, chatId, "menu");
   await telegram(env, "sendMessage", {
     chat_id: chatId,
     text: tr(user, "menuHint"),
@@ -895,9 +938,10 @@ async function sendMainMenu(env, chatId, user) {
 async function showLanguagePicker(env, chatId) {
   const rows = [];
   for (let index = 0; index < LANGUAGE_OPTIONS.length; index += 3) {
-    rows.push(LANGUAGE_OPTIONS.slice(index, index + 3).map(item => ({
+    rows.push(LANGUAGE_OPTIONS.slice(index, index + 3).map((item, column) => ({
       text: item.label,
-      callback_data: `lang:${item.code}`
+      callback_data: `lang:${item.code}`,
+      style: ["danger", "primary", "success"][column]
     })));
   }
   await telegram(env, "sendMessage", {
@@ -1307,13 +1351,7 @@ async function reportMovie(env, callback, movieId, reason) {
     status: "open"
   };
   await putJSON(env, `report:${report.id}`, report);
-  const adminId = getAdminId(env);
-  if (adminId) {
-    await telegram(env, "sendMessage", {
-      chat_id: adminId,
-      text: `🚫 گزارش فیلم\n\n🎬 ${movieId}\n👤 ${callback.from.id}\n⚠️ ${reason}`
-    }).catch(() => {});
-  }
+  await notifyMainAdmins(env, `🚫 گزارش فیلم\n\n🎬 ${movieId}\n👤 ${callback.from.id}\n⚠️ ${reason}`);
   const user = await ensureUser(env, callback.from);
   await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: tr(user, "reportSaved") });
 }
@@ -1407,8 +1445,9 @@ async function handleSubmittedMovie(env, message) {
   const movie = await saveSubmittedMovie(env, message, user);
   if (!movie) return;
   await telegram(env, "sendMessage", { chat_id: message.chat.id, text: tr(user, "movieReceived") });
-  const adminId = getAdminId(env);
-  if (adminId) await sendSubmittedMovieToAdmin(env, adminId, movie);
+  await Promise.all(getMainAdminIds(env).map(adminId => sendSubmittedMovieToAdmin(env, adminId, movie).catch(error => {
+    console.error("Submitted movie notification error:", adminId, error);
+  })));
 }
 
 async function approvePending(env, movieId) {
@@ -1686,22 +1725,24 @@ async function submitAdminRequest(env, user) {
   list.push({ id: randomId(), user_id: String(user.id), status: "pending", created_at: now() });
   await putJSON(env, "admin:requests", list);
 
-  const mainAdmin = getAdminId(env);
-  if (mainAdmin) {
-    await telegram(env, "sendMessage", {
-      chat_id: mainAdmin,
-      text: `🔐 درخواست Admin جدید\n\n👤 نام: ${user.first_name || "-"}\n🔖 یوزرنیم: ${user.username ? `@${user.username}` : "-"}\n🆔 ID: ${user.id}`,
-      reply_markup: {
-        inline_keyboard: [
-          [{ text: "👤 مشاهده پروفایل", callback_data: `adminrequest:profile:${user.id}` }],
-          [
-            { text: "✅ تأیید", callback_data: `adminrequest:approve:${user.id}` },
-            { text: "❌ رد", callback_data: `adminrequest:reject:${user.id}` }
-          ]
-        ]
-      }
-    });
-  }
+  const adminRequestMessage = `🔐 درخواست Admin جدید\n\n👤 نام: ${user.first_name || "-"}\n🔖 یوزرنیم: ${user.username ? `@${user.username}` : "-"}\n🆔 ID: ${user.id}`;
+  const adminRequestKeyboard = {
+    inline_keyboard: [
+      [{ text: "👤 مشاهده پروفایل", callback_data: `adminrequest:profile:${user.id}` }],
+      [
+        { text: "✅ تأیید", callback_data: `adminrequest:approve:${user.id}` },
+        { text: "❌ رد", callback_data: `adminrequest:reject:${user.id}` }
+      ]
+    ]
+  };
+  await Promise.all(getMainAdminIds(env).map(chatId => telegram(env, "sendMessage", {
+    chat_id: chatId,
+    text: adminRequestMessage,
+    reply_markup: adminRequestKeyboard
+  }).catch(error => {
+    console.error("Admin request notification error:", chatId, error);
+    return null;
+  })));
 
   await telegram(env, "sendMessage", { chat_id: user.id, text: tr(user, "adminRequestSent") });
 }
@@ -1795,7 +1836,7 @@ async function showAdminUsers(env, chatId, page = 0) {
 }
 
 async function showUserProfileForAdmin(env, callback, targetId, page = 0) {
-  if (!(await isAnyAdmin(env, callback.from.id))) {
+  if (!isMainAdmin(env, callback.from.id)) {
     await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: tr("fa", "denied"), show_alert: true });
     return;
   }
@@ -1852,7 +1893,7 @@ async function showUserProfileForAdmin(env, callback, targetId, page = 0) {
       ].join("\n");
   await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
   const userControls = [];
-  if (!isAdminUser && String(targetId) !== getAdminId(env)) {
+  if (!isAdminUser && !isMainAdmin(env, targetId)) {
     userControls.push([{
       text: user.blocked
         ? (language === "fa" ? "🟢 رفع مسدودی کاربر" : "🟢 Unblock User")
@@ -1935,7 +1976,11 @@ async function showAdminPanel(env, chatId, user) {
     pending: stats.pending,
     invites: stats.invites
   });
-  const buttons = [
+  const mainAdmin = isMainAdmin(env, user.id);
+  const textForPanel = mainAdmin
+    ? text
+    : "🛡️ LIMITED ADMIN PANEL\n\nYou can review submitted movies and view movie requests. Other management settings are reserved for main admins.";
+  const buttons = mainAdmin ? [
     [
       { text: tr(user, "adminMoviesButton"), callback_data: "admin:movies" },
       { text: tr(user, "adminPendingButton"), callback_data: "admin:pending" }
@@ -1944,20 +1989,23 @@ async function showAdminPanel(env, chatId, user) {
       { text: tr(user, "adminUsersButton"), callback_data: "admin:users" },
       { text: tr(user, "adminStatsButton"), callback_data: "admin:stats" }
     ],
-         [
+    [
       { text: tr(user, "adminBackupButton"), callback_data: "admin:backup" },
       { text: tr(user, "adminHealthButton"), callback_data: "admin:health" }
     ],
     [{ text: tr(user, "adminMovieRequestsButton"), callback_data: "admin:movie_requests" }],
     [{ text: tr(user, "adminAdsButton"), callback_data: "admin:ads" }],
-    [{ text: tr(user, "announcementButton"), callback_data: "admin:announcement" }]
+    [{ text: tr(user, "announcementButton"), callback_data: "admin:announcement" }],
+    [{ text: tr(user, "adminRequestsButton"), callback_data: "admin:requests" }],
+    [{ text: tr(user, "adminManageAdminsButton"), callback_data: "admin:manage_admins" }],
+    [{ text: tr(user, "adminGroupCommandsButton"), callback_data: "admin:group_commands" }],
+    [{ text: tr(user, "adminStickersButton"), callback_data: "admin:stickers" }]
+  ] : [
+    [{ text: tr(user, "adminPendingButton"), callback_data: "admin:pending" }],
+    [{ text: tr(user, "adminMovieRequestsButton"), callback_data: "admin:movie_requests" }]
   ];
-  if (isMainAdmin(env, user.id)) {
-    buttons.splice(2, 0, [{ text: tr(user, "adminRequestsButton"), callback_data: "admin:requests" }]);
-    buttons.push([{ text: tr(user, "adminManageAdminsButton"), callback_data: "admin:manage_admins" }]);
-  }
   buttons.push([{ text: tr(user, "backButton"), callback_data: "menu:open" }]);
-  await telegram(env, "sendMessage", { chat_id: chatId, text, reply_markup: { inline_keyboard: buttons } });
+  await telegram(env, "sendMessage", { chat_id: chatId, text: textForPanel, reply_markup: { inline_keyboard: buttons } });
   await logAction(env, user.id, "admin_panel_open");
 }
 
@@ -2106,20 +2154,20 @@ async function submitAdvertisement(env, message, user) {
   ads.push(ad);
   await saveAdvertisements(env, ads);
 
-  const ownerId = getAdminId(env);
-  if (ownerId) {
+  await Promise.all(getMainAdminIds(env).map(async ownerId => {
     const admin = await getUser(env, ownerId);
+    const controls = advertisementControls(ad, langOf(admin));
     const source = await telegram(env, "copyMessage", {
       chat_id: ownerId,
       from_chat_id: message.chat.id,
       message_id: message.message_id,
-      reply_markup: advertisementControls(ad, langOf(admin))
+      reply_markup: controls
     }).catch(() => ({ ok: false }));
     if (!source?.ok) {
       await telegram(env, "sendMessage", {
         chat_id: ownerId,
         text: `📢 تبلیغ جدید برای بررسی\n\n🆔 شناسه تبلیغ: ${ad.id}\n👤 فرستنده: ${ad.advertiser_username ? `@${ad.advertiser_username}` : ad.user_id}`,
-        reply_markup: advertisementControls(ad, langOf(admin))
+        reply_markup: controls
       }).catch(() => {});
     } else {
       const advertiserId = ad.advertiser_username ? `@${ad.advertiser_username}` : String(ad.user_id);
@@ -2128,7 +2176,7 @@ async function submitAdvertisement(env, message, user) {
         text: `🆔 شناسه تبلیغ‌دهنده: ${advertiserId}\nشناسه داخلی تبلیغ: ${ad.id}`
       }).catch(() => {});
     }
-  }
+  }));
 
   await telegram(env, "sendMessage", { chat_id: message.chat.id, text: tr(user, "advertiseReceived") });
   await logAction(env, user.id, "advertisement_submitted", { advertisement_id: ad.id });
@@ -2272,7 +2320,7 @@ async function showAdvertisementDetail(env, callback, ad) {
 
 async function handleAdCallback(env, callback, ctx) {
   const adminId = String(callback.from.id);
-  if (!(await isAnyAdmin(env, adminId))) {
+  if (!isMainAdmin(env, adminId)) {
     await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "⛔", show_alert: true });
     return;
   }
@@ -2370,7 +2418,7 @@ async function handleAdCallback(env, callback, ctx) {
 
 async function showAdminManagement(env, chatId) {
   const owner = await getUser(env, chatId);
-  const admins = await approvedAdmins(env);
+  const admins = (await approvedAdmins(env)).filter(id => !isMainAdmin(env, id));
   if (!admins.length) {
     await telegram(env, "sendMessage", { chat_id: chatId, text: tr(owner, "adminAdminsEmpty"), reply_markup: { inline_keyboard: [[{ text: tr(owner, "backButton"), callback_data: "admin:panel" }]] } });
     return;
@@ -2390,8 +2438,8 @@ async function removeApprovedAdmin(env, callback, targetId) {
     await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "⛔", show_alert: true });
     return;
   }
-  if (String(targetId) === getAdminId(env)) {
-    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "❌ مالک قابل حذف نیست.", show_alert: true });
+  if (isMainAdmin(env, targetId)) {
+    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "❌ مدیر اصلی قابل حذف نیست.", show_alert: true });
     return;
   }
   const admins = await approvedAdmins(env);
@@ -2413,9 +2461,59 @@ async function removeApprovedAdmin(env, callback, targetId) {
 ========================================================= */
 
 const GROUP_MENU_COMMANDS = [
-  { command: "start", description: "Open SUPER MAN in private chat" },
-  { command: "menu", description: "Open the SUPER MAN menu" }
+  { command: "start", description: "Show the SUPER MAN group menu" },
+  { command: "menu", description: "Show movie actions" },
+  { command: "get", description: "Get a movie in this group" },
+  { command: "submit", description: "Submit a movie for review" },
+  { command: "cancel", description: "Cancel the current group action" },
+  { command: "help", description: "Show the English user guide" }
 ];
+
+const HELP_GUIDE_EN = `🆘 SUPER MAN — USER GUIDE
+
+🌐 LANGUAGE
+Use /start in a private chat, then choose one of the 24 available languages. To change it later, open the main menu and choose Change Language.
+
+🔒 CHANNEL MEMBERSHIP
+Join the required channel @Super_Pump2 and press Check Membership when the bot asks you to do so.
+
+🎬 GET A MOVIE
+In a private chat, choose Get Movie. In a group, use /get or tap Get a Movie in the group menu. The bot sends an available movie. Movie messages are automatically removed after 20 seconds; use the resend button to request it again.
+
+📤 SUBMIT A MOVIE
+In a private chat, choose Send Movie and then send a video (or a video document). In a group, use /submit first and then send the video in the group. Submissions are reviewed by the moderation team before they can be added to the archive. Use /cancel to stop a submission.
+
+📝 REQUEST A MOVIE
+Open Other Features → Request Movie and send the movie title. Users can vote on requests; duplicate votes are not counted.
+
+❤️ FAVORITES, RATINGS AND REPORTS
+Use the buttons below a movie to save or remove it from Favorites, rate it, or report a problem. Open Favorites from the main menu or Other Features.
+
+👥 INVITE FRIENDS
+Open Other Features → Invite Friends and share your personal invitation link. The bot tracks successful invitations and displays your count.
+
+📢 ADVERTISEMENTS
+Use Other Features → Advertise to submit an advertisement. It is reviewed by the admins before publication.
+
+👑 ADMIN ACCESS
+Send the word admin in a private chat to request admin access. A main admin reviews the request. Simple admins can review pending movies and view movie requests; main admins have full access.
+
+👥 GROUP COMMANDS
+/start or /menu — show the group menu
+/get — send a movie to the group
+/submit — start a movie submission in the group
+/cancel — cancel the current group submission
+/help — show this guide
+
+For group video submissions, Telegram must deliver media messages to the bot. If videos sent after /submit are not received, ask a group owner to make the bot an administrator or disable Group Privacy for the bot in BotFather. The submitted video is visible in the group while it is being sent.
+
+🎨 SECTION STICKERS (MAIN ADMINS)
+To set a sticker, send /setsticker followed by a section key, then send the sticker in the next message. Example: /setsticker get_movie. Supported keys: menu, get_movie, submit_movie, request_movie, favorites, invite, language, admin, help and other management sections.`;
+
+async function sendHelpGuide(env, chatId, user = null) {
+  await sendSectionSticker(env, chatId, "help");
+  await telegram(env, "sendMessage", { chat_id: chatId, text: HELP_GUIDE_EN });
+}
 
 async function installGroupMenu(env, chatId) {
   return await telegram(env, "setMyCommands", {
@@ -2424,12 +2522,64 @@ async function installGroupMenu(env, chatId) {
   });
 }
 
+async function showGroupCommandSettings(env, chatId) {
+  const enabled = await env.BOT_DATA.get("group:commands_enabled");
+  const active = enabled !== "false";
+  const text = `⚙️ GROUP COMMANDS\n\nStatus: ${active ? "Enabled" : "Disabled"}\n\nCommands: /start, /menu, /get, /submit, /cancel, /help\n\nYou can publish these commands to all group chats or remove the global command list.`;
+  await telegram(env, "sendMessage", {
+    chat_id: chatId,
+    text,
+    reply_markup: {
+      inline_keyboard: [
+        [{ text: "✅ Enable / refresh in all groups", callback_data: "admin:group_commands:enable" }],
+        [{ text: "⛔ Disable group commands", callback_data: "admin:group_commands:disable" }],
+        [{ text: "🔙 Back", callback_data: "admin:panel" }]
+      ]
+    }
+  });
+}
+
+async function configureGroupCommands(env, callback, enabled) {
+  if (!isMainAdmin(env, callback.from.id)) {
+    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "⛔", show_alert: true });
+    return;
+  }
+  const result = enabled
+    ? await telegram(env, "setMyCommands", { commands: GROUP_MENU_COMMANDS, scope: { type: "all_group_chats" } })
+    : await telegram(env, "deleteMyCommands", { scope: { type: "all_group_chats" } });
+  if (result?.ok) await env.BOT_DATA.put("group:commands_enabled", enabled ? "true" : "false");
+  await telegram(env, "answerCallbackQuery", {
+    callback_query_id: callback.id,
+    text: result?.ok ? (enabled ? "✅ Commands enabled" : "✅ Global commands removed") : "❌ Telegram API error",
+    show_alert: !result?.ok
+  });
+  await showGroupCommandSettings(env, callback.message.chat.id);
+}
+
+async function showStickerSettings(env, chatId) {
+  const sections = [
+    ["get_movie", "🎬 Get Movie"], ["submit_movie", "📤 Submit Movie"],
+    ["language", "🌐 Language"], ["request_movie", "📝 Request Movie"],
+    ["favorites", "❤️ Favorites"], ["help", "🆘 Help"],
+    ["other_features", "✨ Other Features"], ["menu", "📋 Menu"], ["admin", "👑 Admin"]
+  ];
+  const rows = sections.map(([key, label]) => [{ text: label, callback_data: `admin:sticker_set:${key}` }]);
+  rows.push([{ text: "🔙 Back", callback_data: "admin:panel" }]);
+  await telegram(env, "sendMessage", {
+    chat_id: chatId,
+    text: "🎨 Choose a section. Then send the Telegram sticker you want the bot to show for that action.",
+    reply_markup: { inline_keyboard: rows }
+  });
+}
+
 async function handleMyChatMember(env, update) {
   const chat = update.chat;
   if (!chat || !["group", "supergroup"].includes(chat.type)) return;
   const status = update.new_chat_member?.status;
-  if (status === "administrator") {
-    await installGroupMenu(env, chat.id).catch(error => console.error("Group menu setup error:", error));
+  if (status === "administrator" || status === "member") {
+    if (await env.BOT_DATA.get("group:commands_enabled") !== "false") {
+      await installGroupMenu(env, chat.id).catch(error => console.error("Group menu setup error:", error));
+    }
   } else if (status === "left" || status === "kicked") {
     await telegram(env, "deleteMyCommands", {
       scope: { type: "chat", chat_id: chat.id }
@@ -2437,27 +2587,99 @@ async function handleMyChatMember(env, update) {
   }
 }
 
-async function handleGroupCommand(env, message, user) {
+async function handleGroupCommand(env, message, user, ctx) {
   const text = String(message.text || "").trim();
-  if (!/^\/(?:start|menu)(?:@\w+)?(?:\s|$)/i.test(text)) return;
-
+  const match = text.match(/^\/([a-z0-9_]+)(?:@([a-z0-9_]+))?(?:\s|$)/i);
+  if (!match) return false;
+  const command = match[1].toLowerCase();
   const me = await telegram(env, "getMe", {});
-  if (!me?.ok || !me.result?.id || !me.result?.username) return;
-  const botStatus = await telegram(env, "getChatMember", {
-    chat_id: message.chat.id,
-    user_id: me.result.id
-  });
-  if (!botStatus?.ok || botStatus.result?.status !== "administrator") return;
+  if (!me?.ok || !me.result?.username) return true;
+  if (match[2] && match[2].toLowerCase() !== me.result.username.toLowerCase()) return false;
 
-  await installGroupMenu(env, message.chat.id).catch(() => {});
-  const deepLink = `https://t.me/${me.result.username}?start=group_${message.chat.id}`;
-  await telegram(env, "sendMessage", {
-    chat_id: message.chat.id,
-    text: tr(user, "groupPrivatePrompt"),
-    reply_markup: {
-      inline_keyboard: [[{ text: "🎬 Open SUPER MAN", url: deepLink }]]
+  const enabled = await env.BOT_DATA.get("group:commands_enabled");
+  if (enabled === "false") {
+    if (["start", "menu", "get", "submit", "cancel", "help"].includes(command)) {
+      await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "Group commands are currently disabled by the bot administrators." });
+      return true;
     }
-  });
+    return false;
+  }
+
+  if (command === "start" || command === "menu") {
+    await installGroupMenu(env, message.chat.id).catch(() => {});
+    await telegram(env, "sendMessage", {
+      chat_id: message.chat.id,
+      text: "🎬 SUPER MAN — Group Menu\nChoose an action below or use /get, /submit, /help.",
+      reply_markup: {
+        inline_keyboard: [
+          [
+            { text: "🎬 Get a Movie", callback_data: "group:get", style: "success" },
+            { text: "📤 Submit a Movie", callback_data: "group:submit", style: "success" }
+          ],
+          [{ text: "🆘 Help", callback_data: "group:help", style: "primary" }]
+        ]
+      }
+    });
+    return true;
+  }
+  if (command === "get") {
+    await sendSectionSticker(env, message.chat.id, "get_movie");
+    await getMovieForUser(env, message.chat.id, user, ctx);
+    return true;
+  }
+  if (command === "submit") {
+    if (!(await checkMembership(env, user.id)) && !(await isAnyAdmin(env, user.id))) {
+      await sendMembershipMessage(env, message.chat.id, langOf(user));
+      return true;
+    }
+    await env.BOT_DATA.put(`group_submit:${message.chat.id}:${user.id}`, "1", { expirationTtl: 1800 });
+    await sendSectionSticker(env, message.chat.id, "submit_movie");
+    await telegram(env, "sendMessage", {
+      chat_id: message.chat.id,
+      text: `📤 ${user.first_name || "User"}, send the video in this group now. It will be sent to the moderation queue. Use /cancel to stop.`
+    });
+    return true;
+  }
+  if (command === "cancel") {
+    await deleteKey(env, `group_submit:${message.chat.id}:${user.id}`);
+    await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "✅ Group submission cancelled." });
+    return true;
+  }
+  if (command === "help") {
+    await sendHelpGuide(env, message.chat.id, user);
+    return true;
+  }
+  return false;
+}
+
+async function handleGroupCallback(env, callback, ctx) {
+  const user = await ensureUser(env, callback.from);
+  const chatId = callback.message.chat.id;
+  if (user.blocked) {
+    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: tr(user, "blocked"), show_alert: true });
+    return;
+  }
+  if (callback.data === "group:get") {
+    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
+    await sendSectionSticker(env, chatId, "get_movie");
+    await getMovieForUser(env, chatId, user, ctx);
+    return;
+  }
+  if (callback.data === "group:submit") {
+    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
+    if (!(await checkMembership(env, user.id)) && !(await isAnyAdmin(env, user.id))) {
+      await sendMembershipMessage(env, chatId, langOf(user));
+      return;
+    }
+    await env.BOT_DATA.put(`group_submit:${chatId}:${user.id}`, "1", { expirationTtl: 1800 });
+    await sendSectionSticker(env, chatId, "submit_movie");
+    await telegram(env, "sendMessage", { chat_id: chatId, text: `📤 ${user.first_name || "User"}, send the video in this group now. It will be reviewed before publication. Use /cancel to stop.` });
+    return;
+  }
+  if (callback.data === "group:help") {
+    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
+    await sendHelpGuide(env, chatId, user);
+  }
 }
 
 /* =========================================================
@@ -2582,6 +2804,11 @@ async function handleMenuCallback(env, callback, ctx) {
     await showAdminPanel(env, chatId, user);
     return true;
   }
+  if (data === "menu:help") {
+    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
+    await sendHelpGuide(env, chatId, user);
+    return true;
+  }
   return false;
 }
 
@@ -2621,8 +2848,8 @@ async function handleReplyMenuButton(env, message, user, ctx) {
     return true;
   }
 
-  if ([tr(user, "otherFeatures"), tr(user, "otherFeaturesTitle")].includes(text)) {
-    await sendSectionSticker(env, chatId, "menu");
+  if ([menuButtonText(language, "otherFeatures"), tr(user, "otherFeaturesTitle")].includes(text)) {
+    await sendSectionSticker(env, chatId, "other_features");
     const admin = await isAnyAdmin(env, user.id);
     await telegram(env, "sendMessage", {
       chat_id: chatId,
@@ -2633,14 +2860,15 @@ async function handleReplyMenuButton(env, message, user, ctx) {
   }
 
   const actions = new Map([
-    [tr(user, "getMovie"), "get"],
-    [tr(user, "submitMovie"), "submit"],
-    [tr(user, "changeLanguage"), "language"],
-    [tr(user, "favorites"), "favorites"],
-    [tr(user, "invite"), "invite"],
-    [tr(user, "requestMovie"), "request"],
-    [tr(user, "advertise"), "advertise"],
-    [tr(user, "admin"), "admin"]
+    [menuButtonText(language, "getMovie"), "get"],
+    [menuButtonText(language, "submitMovie"), "submit"],
+    [menuButtonText(language, "changeLanguage"), "language"],
+    [menuButtonText(language, "favorites"), "favorites"],
+    [menuButtonText(language, "help"), "help"],
+    [menuButtonText(language, "invite"), "invite"],
+    [menuButtonText(language, "requestMovie"), "request"],
+    [menuButtonText(language, "advertise"), "advertise"],
+    [menuButtonText(language, "admin"), "admin"]
   ]);
   const action = actions.get(text);
   if (!action) return false;
@@ -2658,7 +2886,7 @@ async function handleReplyMenuButton(env, message, user, ctx) {
   const stickerByAction = {
     get: "get_movie", submit: "submit_movie", request: "request_movie",
     favorites: "favorites", invite: "invite", language: "language",
-    advertise: "advertisements", admin: "admin"
+    advertise: "advertisements", admin: "admin", help: "help"
   };
   await sendSectionSticker(env, chatId, stickerByAction[action]);
   if (action === "get") {
@@ -2682,6 +2910,8 @@ async function handleReplyMenuButton(env, message, user, ctx) {
     await telegram(env, "sendMessage", { chat_id: chatId, text: tr(user, "advertisePrompt") });
   } else if (action === "admin") {
     await showAdminPanel(env, chatId, user);
+  } else if (action === "help") {
+    await sendHelpGuide(env, chatId, user);
   }
   return true;
 }
@@ -2689,11 +2919,6 @@ async function handleReplyMenuButton(env, message, user, ctx) {
 async function handleMessage(env, message, ctx) {
   if (!message.from) return;
   const isGroup = ["group", "supergroup"].includes(message.chat?.type);
-  if (isGroup && !/^\/(?:start|menu)(?:@\w+)?(?:\s|$)/i.test(String(message.text || "").trim())) {
-    // Deliberately ignore ordinary group messages, videos, and stickers.
-    return;
-  }
-
   const user = await ensureUser(env, message.from);
   user.last_active = now();
   await saveUser(env, user);
@@ -2704,7 +2929,25 @@ async function handleMessage(env, message, ctx) {
   }
 
   if (isGroup) {
-    await handleGroupCommand(env, message, user);
+    if (message.text && await handleGroupCommand(env, message, user, ctx)) return;
+    const groupSubmitKey = `group_submit:${message.chat.id}:${user.id}`;
+    const groupSubmitActive = await env.BOT_DATA.get(groupSubmitKey);
+    if (groupSubmitActive && (message.video || message.document)) {
+      const isVideo = Boolean(message.video?.file_id) ||
+        (Boolean(message.document?.file_id) && /^video\//i.test(String(message.document.mime_type || "")));
+      if (!isVideo) {
+        await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "Please send a video file, or use /cancel." });
+        return;
+      }
+      await deleteKey(env, groupSubmitKey);
+      await handleSubmittedMovie(env, message);
+      return;
+    }
+    return;
+  }
+
+  if (message.text && /^\/help(?:@\w+)?(?:\s|$)/i.test(message.text.trim())) {
+    await sendHelpGuide(env, message.chat.id, user);
     return;
   }
 
@@ -2897,8 +3140,7 @@ async function handleMessage(env, message, ctx) {
     const item = await createMovieRequest(env, user, message.text);
     await telegram(env, "sendMessage", { chat_id: message.chat.id, text: item ? tr(user, "requestSaved") : tr(user, "requestInvalid") });
     if (item) {
-      const adminId = getAdminId(env);
-      if (adminId) await telegram(env, "sendMessage", { chat_id: adminId, text: `📝 درخواست جدید\n\n🎬 ${item.name}\n🔥 ${item.votes}\n👤 ${user.id}` }).catch(() => {});
+      await notifyMainAdmins(env, `📝 درخواست جدید\n\n🎬 ${item.name}\n🔥 ${item.votes}\n👤 ${user.id}`);
     }
     return;
   }
@@ -2972,18 +3214,65 @@ async function handleAdminCallback(env, callback, ctx) {
   }
   const data = callback.data;
   const chatId = callback.message.chat.id;
+  const limitedAdminActions = new Set(["admin:panel", "admin:back", "admin:pending", "admin:movie_requests"]);
+  if (!isMainAdmin(env, userId) && !limitedAdminActions.has(data)) {
+    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "⛔ This action is reserved for main admins.", show_alert: true });
+    return;
+  }
 
   if (data === "admin:panel" || data === "admin:back") {
     const user = await ensureUser(env, callback.from);
     await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
     await showAdminPanel(env, chatId, user);
-      return;
+    return;
   }
 
   if (data === "admin:ads") {
     await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
     const adminUser = await ensureUser(env, callback.from);
     await showAdvertisementManagement(env, chatId, adminUser);
+    return;
+  }
+
+  if (data === "admin:group_commands") {
+    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
+    if (!isMainAdmin(env, userId)) {
+      await telegram(env, "sendMessage", { chat_id: chatId, text: tr(await ensureUser(env, callback.from), "adminOwnerOnly") });
+      return;
+    }
+    await showGroupCommandSettings(env, chatId);
+    return;
+  }
+
+  if (data.startsWith("admin:group_commands:")) {
+    const enabled = data.endsWith(":enable");
+    await configureGroupCommands(env, callback, enabled);
+    return;
+  }
+
+  if (data === "admin:stickers") {
+    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
+    if (!isMainAdmin(env, userId)) {
+      await telegram(env, "sendMessage", { chat_id: chatId, text: tr(await ensureUser(env, callback.from), "adminOwnerOnly") });
+      return;
+    }
+    await showStickerSettings(env, chatId);
+    return;
+  }
+
+  if (data.startsWith("admin:sticker_set:")) {
+    if (!isMainAdmin(env, userId)) {
+      await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "⛔", show_alert: true });
+      return;
+    }
+    const key = data.slice("admin:sticker_set:".length);
+    if (!STICKER_KEYS.includes(key)) {
+      await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "❌ Invalid section", show_alert: true });
+      return;
+    }
+    await env.BOT_DATA.put(`state:${userId}`, `sticker_setup:${key}`, { expirationTtl: 600 });
+    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
+    await telegram(env, "sendMessage", { chat_id: chatId, text: `🎨 Send the Telegram sticker for section: ${key}. Send /cancel to cancel.` });
     return;
   }
 
@@ -3162,7 +3451,7 @@ async function handleAdminCallback(env, callback, ctx) {
     const parts = data.split(":");
     const targetId = String(parts[2] || "");
     const page = Number(parts[3] || 0);
-    if (!targetId || targetId === getAdminId(env) || await isAnyAdmin(env, targetId)) {
+    if (!targetId || isMainAdmin(env, targetId) || await isAnyAdmin(env, targetId)) {
       await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "⛔ این حساب قابل مسدودسازی نیست.", show_alert: true });
       return;
     }
@@ -3256,6 +3545,7 @@ async function handleCallback(env, callback, ctx) {
     if (stickerChatId && stickerKey) await sendSectionSticker(env, stickerChatId, stickerKey);
     if (data.startsWith("lang:")) return await handleLanguageCallback(env, callback);
     if (data === "check_membership") return await handleMembershipCallback(env, callback);
+    if (data.startsWith("group:")) return await handleGroupCallback(env, callback, ctx);
     if (data.startsWith("menu:")) {
       const handled = await handleMenuCallback(env, callback, ctx);
       if (handled) return;
@@ -3266,7 +3556,13 @@ async function handleCallback(env, callback, ctx) {
     if (data.startsWith("pending:")) return await handlePendingCallback(env, callback);
     if (data.startsWith("adminrequest:")) {
       const parts = data.split(":");
-      if (parts[1] === "profile") return await showUserProfileForAdmin(env, callback, parts[2], 0);
+      if (parts[1] === "profile") {
+        if (!isMainAdmin(env, callback.from.id)) {
+          await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "⛔", show_alert: true });
+          return;
+        }
+        return await showUserProfileForAdmin(env, callback, parts[2], 0);
+      }
       if (parts[1] === "approve" || parts[1] === "reject") return await reviewAdminRequest(env, callback, parts[1], parts[2]);
     }
     if (data.startsWith("ad:")) return await handleAdCallback(env, callback, ctx);
@@ -3302,3 +3598,4 @@ export default {
     }
   }
 }; 
+   
