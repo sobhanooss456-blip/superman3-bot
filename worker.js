@@ -12,22 +12,118 @@ const CHANNEL_LINK = "https://t.me/Super_Pump2";
    Telegram API
 ========================================================= */
 
+function keyboardButtonStyle(button) {
+  if (!button || typeof button !== "object" || typeof button.text !== "string") return button;
+  if (button.style) return button;
+
+  const callbackAction = String(button.callback_data || "").toLowerCase();
+  const label = String(button.text || "").toLowerCase();
+  const labelTokens = new Set(label.replace(/[^\p{L}\p{N}_]+/gu, " ").trim().split(/\s+/));
+  const hasToken = tokens => tokens.some(token => labelTokens.has(token));
+
+  if (/(delete|reject|remove|block|ban|report|cancel)/i.test(callbackAction) ||
+      hasToken(["delete", "reject", "remove", "block", "ban", "report", "cancel", "حذف", "رد", "مسدود", "بلاک", "گزارش", "لغو", "پاک"])) {
+    return { ...button, style: "danger" };
+  }
+  if (/(approve|confirm|submit|send|save|join|accept)/i.test(callbackAction) ||
+      hasToken(["approve", "confirm", "submit", "send", "save", "join", "accept", "yes", "ارسال", "إرسال", "ثبت", "تأیید", "تایید", "عضویت", "بررسی", "بله", "ذخیره", "فعال"])) {
+    return { ...button, style: "success" };
+  }
+  const action = `${callbackAction} ${label}`;
+  const rating = action.match(/(?:rate:[^:]+:|⭐\s*)([1-5])(?:\b|$)/);
+  if (rating && Number(rating[1]) <= 2) return { ...button, style: "danger" };
+  if (rating && Number(rating[1]) >= 4) return { ...button, style: "success" };
+  return { ...button, style: "primary" };
+}
+
+function colorizeKeyboardRows(rows) {
+  if (!Array.isArray(rows)) return rows;
+  return rows.map(row => Array.isArray(row) ? row.map(keyboardButtonStyle) : row);
+}
+
+function colorizeReplyMarkup(markup) {
+  if (!markup || typeof markup !== "object") return markup;
+  const result = { ...markup };
+  if (Array.isArray(result.inline_keyboard)) {
+    result.inline_keyboard = colorizeKeyboardRows(result.inline_keyboard);
+  }
+  if (Array.isArray(result.keyboard)) {
+    result.keyboard = colorizeKeyboardRows(result.keyboard);
+  }
+  return result;
+}
+
 async function telegram(env, method, data = {}) {
   const token = env.BOT_TOKEN;
   if (!token) throw new Error("BOT_TOKEN is missing");
+
+  // Telegram Bot API supports primary (blue), success (green), and danger (red)
+  // styles for both inline and custom reply keyboard buttons.
+  const payload = data.reply_markup
+    ? { ...data, reply_markup: colorizeReplyMarkup(data.reply_markup) }
+    : data;
 
   const response = await fetch(
     `https://api.telegram.org/bot${token}/${method}`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(data)
+      body: JSON.stringify(payload)
     }
   );
 
   const result = await response.json();
   if (!result.ok) console.error("Telegram API error:", method, result);
   return result;
+}
+
+const STICKER_KEYS = [
+  "menu", "get_movie", "submit_movie", "request_movie", "favorites", "invite",
+  "language", "admin", "movies", "pending", "users", "stats", "admin_requests",
+  "backup", "health", "advertisements", "admin_management", "membership",
+  "report", "rating", "moderation", "blocked"
+];
+
+async function sendSectionSticker(env, chatId, section) {
+  if (!section || !STICKER_KEYS.includes(section)) return false;
+  const fileId = await env.BOT_DATA.get(`section_sticker:${section}`).catch(() => null);
+  if (!fileId) return false;
+  const result = await telegram(env, "sendSticker", { chat_id: chatId, sticker: fileId }).catch(error => {
+    console.error("Section sticker error:", section, error);
+    return null;
+  });
+  return Boolean(result?.ok);
+}
+
+function stickerKeyForCallback(data) {
+  const value = String(data || "");
+  if (value === "menu:open") return "menu";
+  if (value.startsWith("lang:")) return "language";
+  if (value === "check_membership") return "membership";
+  if (value.startsWith("menu:get") || value.startsWith("movie:again:")) return "get_movie";
+  if (value.startsWith("menu:submit")) return "submit_movie";
+  if (value.startsWith("menu:request") || value.startsWith("request:")) return "request_movie";
+  if (value.startsWith("menu:favorites") || value.startsWith("favorite:view:") || value.startsWith("movie:fav:")) return "favorites";
+  if (value.startsWith("menu:invite")) return "invite";
+  if (value.startsWith("menu:language")) return "language";
+  if (value.startsWith("movie:report:")) return "report";
+  if (value.startsWith("movie:rate:")) return "rating";
+  if (value.startsWith("pending:")) return "moderation";
+  if (value.startsWith("adminrequest:")) return "admin_requests";
+  if (value.startsWith("adminuser:")) return "users";
+  if (value.startsWith("adminmovie:")) return "movies";
+  if (value.startsWith("ad:")) return "advertisements";
+  if (value.startsWith("admin:movies")) return "movies";
+  if (value.startsWith("admin:pending")) return "pending";
+  if (value.startsWith("admin:users")) return "users";
+  if (value.startsWith("admin:stats")) return "stats";
+  if (value.startsWith("admin:backup")) return "backup";
+  if (value.startsWith("admin:health")) return "health";
+  if (value.startsWith("admin:requests")) return "admin_requests";
+  if (value.startsWith("admin:ads")) return "advertisements";
+  if (value.startsWith("admin:manage_admins") || value.startsWith("admin:remove_admin")) return "admin_management";
+  if (value.startsWith("admin:") || value.startsWith("menu:")) return "admin";
+  return null;
 }
 
 /* =========================================================
@@ -75,16 +171,35 @@ async function deleteKey(env, key) {
 const LANGUAGE_OPTIONS = [
   { code: "fa", label: "🇮🇷 فارسی" },
   { code: "en", label: "🇬🇧 English" },
-  { code: "ar", label: "🇸🇦 العربية" },
+  { code: "es", label: "🇪🇸 Español" },
   { code: "tr", label: "🇹🇷 Türkçe" },
+  { code: "ar", label: "🇸🇦 العربية" },
   { code: "ru", label: "🇷🇺 Русский" },
-  { code: "es", label: "🇪🇸 Español" }
+  { code: "fr", label: "🇫🇷 Français" },
+  { code: "de", label: "🇩🇪 Deutsch" },
+  { code: "nl", label: "🇳🇱 Nederlands" },
+  { code: "zh", label: "🇨🇳 中文" },
+  { code: "ko", label: "🇰🇷 한국어" },
+  { code: "ja", label: "🇯🇵 日本語" },
+  { code: "hi", label: "🇮🇳 हिन्दी" },
+  { code: "ur", label: "🇵🇰 اردو" },
+  { code: "id", label: "🇮🇩 Bahasa Indonesia" },
+  { code: "pt", label: "🇵🇹 Português" },
+  { code: "it", label: "🇮🇹 Italiano" },
+  { code: "sw", label: "🇰🇪 Kiswahili" },
+  { code: "am", label: "🇪🇹 አማርኛ" },
+  { code: "af", label: "🇿🇦 Afrikaans" },
+  { code: "he", label: "🇮🇱 עברית" },
+  { code: "uk", label: "🇺🇦 Українська" },
+  { code: "uz", label: "🇺🇿 Oʻzbekcha" },
+  { code: "az", label: "🇦🇿 Azərbaycanca" }
 ];
 const LANGUAGE_CODES = new Set(LANGUAGE_OPTIONS.map(item => item.code));
 
 const TEXT = {
   fa: {
     welcome: "🎬 به ربات فیلم خوش آمدید.",
+    groupPrivatePrompt: "🎬 برای استفاده از امکانات ربات، دکمه زیر را بزنید و وارد گفت‌وگوی خصوصی شوید.",
     menuHint: "برای دیدن گزینه‌ها روی «☰ منو» بزنید.",
     menuTitle: "📋 منوی اصلی",
     menuButton: "☰ منو",
@@ -168,6 +283,7 @@ const TEXT = {
   },
   en: {
     welcome: "🎬 Welcome to the movie bot.",
+    groupPrivatePrompt: "🎬 To use the bot, tap the button below and open the private chat.",
     menuHint: "Tap «☰ Menu» to see the options.",
     menuTitle: "📋 Main Menu",
     menuButton: "☰ Menu",
@@ -474,6 +590,105 @@ const EXTRA_TEXT = {
   }
 };
 for (const [language, values] of Object.entries(EXTRA_TEXT)) Object.assign(TEXT[language], values);
+
+// The original six dictionaries remain unchanged. The additional 18 languages
+// localize the main menus and common user actions; less common/legacy admin copy
+// falls back to English so no feature key becomes undefined.
+const NEW_LANGUAGE_TEXT = {
+  fr: {
+    menuOpen:"📋 Ouvrir le menu", menuHint:"Appuyez sur « Ouvrir le menu » pour voir les options.", menuTitle:"📋 Menu principal", closeMenu:"✖ Fermer", backMain:"🔙 Menu principal",
+    getMovie:"🎬 Recevoir un film", submitMovie:"📤 Envoyer un film", requestMovie:"📝 Demander un film", favorites:"❤️ Favoris", invite:"👥 Inviter des amis", changeLanguage:"🌐 Langue", admin:"👑 Administration", otherFeatures:"Autres fonctions", otherFeaturesTitle:"Autres fonctions", advertise:"📢 Publicité",
+    welcome:"🎬 Bonjour {name} ! Bienvenue sur le bot de films.", sendPrompt:"📤 Envoyez votre film ici. Il sera vérifié avant sa publication.", movieReceived:"✅ Votre film a été reçu et envoyé pour vérification.", requestPrompt:"📝 Envoyez le titre du film souhaité.", requestSaved:"✅ Votre demande a été enregistrée.", movieEmpty:"📭 Aucun film n’est disponible pour le moment.", favoritesEmpty:"❤️ Votre liste de favoris est vide.", languageSaved:"✅ Langue enregistrée.", joinText:"🔒 Rejoignez d’abord notre chaîne pour utiliser le bot.", join:"📢 Rejoindre la chaîne", check:"✅ Vérifier l’adhésion", notMember:"❌ Vous n’avez pas encore rejoint la chaîne.", backButton:"🔙 Retour"
+  },
+  de: {
+    menuOpen:"📋 Menü öffnen", menuHint:"Tippe auf „Menü öffnen“, um die Optionen zu sehen.", menuTitle:"📋 Hauptmenü", closeMenu:"✖ Schließen", backMain:"🔙 Hauptmenü",
+    getMovie:"🎬 Film erhalten", submitMovie:"📤 Film senden", requestMovie:"📝 Film anfragen", favorites:"❤️ Favoriten", invite:"👥 Freunde einladen", changeLanguage:"🌐 Sprache", admin:"👑 Verwaltung", otherFeatures:"Weitere Funktionen", otherFeaturesTitle:"Weitere Funktionen", advertise:"📢 Werbung",
+    welcome:"🎬 Hallo {name}! Willkommen beim Film-Bot.", sendPrompt:"📤 Sende deinen Film hier. Vor der Veröffentlichung wird er geprüft.", movieReceived:"✅ Dein Film wurde empfangen und zur Prüfung gesendet.", requestPrompt:"📝 Sende den Namen des gewünschten Films.", requestSaved:"✅ Deine Filmanfrage wurde gespeichert.", movieEmpty:"📭 Zurzeit sind keine Filme verfügbar.", favoritesEmpty:"❤️ Deine Favoritenliste ist leer.", languageSaved:"✅ Sprache gespeichert.", joinText:"🔒 Bitte tritt zuerst unserem Kanal bei, um den Bot zu verwenden.", join:"📢 Kanal beitreten", check:"✅ Mitgliedschaft prüfen", notMember:"❌ Du bist dem Kanal noch nicht beigetreten.", backButton:"🔙 Zurück"
+  },
+  nl: {
+    menuOpen:"📋 Menu openen", menuHint:"Tik op ‘Menu openen’ om de opties te zien.", menuTitle:"📋 Hoofdmenu", closeMenu:"✖ Sluiten", backMain:"🔙 Hoofdmenu",
+    getMovie:"🎬 Film ontvangen", submitMovie:"📤 Film sturen", requestMovie:"📝 Film aanvragen", favorites:"❤️ Favorieten", invite:"👥 Vrienden uitnodigen", changeLanguage:"🌐 Taal", admin:"👑 Beheer", otherFeatures:"Meer functies", otherFeaturesTitle:"Meer functies", advertise:"📢 Advertentie",
+    welcome:"🎬 Hallo {name}! Welkom bij de filmbot.", sendPrompt:"📤 Stuur je film hier. Deze wordt gecontroleerd voordat hij wordt gepubliceerd.", movieReceived:"✅ Je film is ontvangen en ter controle doorgestuurd.", requestPrompt:"📝 Stuur de titel van de gewenste film.", requestSaved:"✅ Je filmaanvraag is opgeslagen.", movieEmpty:"📭 Er zijn momenteel geen films beschikbaar.", favoritesEmpty:"❤️ Je favorietenlijst is leeg.", languageSaved:"✅ Taal opgeslagen.", joinText:"🔒 Word eerst lid van ons kanaal om de bot te gebruiken.", join:"📢 Lid worden van kanaal", check:"✅ Lidmaatschap controleren", notMember:"❌ Je bent nog geen lid van het kanaal.", backButton:"🔙 Terug"
+  },
+  zh: {
+    menuOpen:"📋 打开菜单", menuHint:"点击“打开菜单”查看功能。", menuTitle:"📋 主菜单", closeMenu:"✖ 关闭", backMain:"🔙 返回主菜单",
+    getMovie:"🎬 获取电影", submitMovie:"📤 提交电影", requestMovie:"📝 请求电影", favorites:"❤️ 收藏", invite:"👥 邀请朋友", changeLanguage:"🌐 语言", admin:"👑 管理", otherFeatures:"更多功能", otherFeaturesTitle:"更多功能", advertise:"📢 广告",
+    welcome:"🎬 你好，{name}！欢迎使用电影机器人。", sendPrompt:"📤 请在这里发送电影。发布前将进行审核。", movieReceived:"✅ 已收到你的电影并提交审核。", requestPrompt:"📝 请发送你想要的电影名称。", requestSaved:"✅ 电影请求已保存。", movieEmpty:"📭 目前没有可用电影。", favoritesEmpty:"❤️ 收藏列表为空。", languageSaved:"✅ 语言已保存。", joinText:"🔒 请先加入我们的频道，然后使用机器人。", join:"📢 加入频道", check:"✅ 检查加入状态", notMember:"❌ 你尚未加入频道。", backButton:"🔙 返回"
+  },
+  ko: {
+    menuOpen:"📋 메뉴 열기", menuHint:"옵션을 보려면 ‘메뉴 열기’를 누르세요.", menuTitle:"📋 메인 메뉴", closeMenu:"✖ 닫기", backMain:"🔙 메인 메뉴",
+    getMovie:"🎬 영화 받기", submitMovie:"📤 영화 보내기", requestMovie:"📝 영화 요청", favorites:"❤️ 즐겨찾기", invite:"👥 친구 초대", changeLanguage:"🌐 언어", admin:"👑 관리", otherFeatures:"기타 기능", otherFeaturesTitle:"기타 기능", advertise:"📢 광고",
+    welcome:"🎬 {name}님, 영화 봇에 오신 것을 환영합니다.", sendPrompt:"📤 여기에 영화를 보내세요. 게시 전에 검토됩니다.", movieReceived:"✅ 영화가 접수되어 검토 대기열로 전송되었습니다.", requestPrompt:"📝 원하는 영화 제목을 보내세요.", requestSaved:"✅ 영화 요청이 저장되었습니다.", movieEmpty:"📭 현재 이용 가능한 영화가 없습니다.", favoritesEmpty:"❤️ 즐겨찾기 목록이 비어 있습니다.", languageSaved:"✅ 언어가 저장되었습니다.", joinText:"🔒 봇을 이용하려면 먼저 채널에 가입하세요.", join:"📢 채널 가입", check:"✅ 가입 확인", notMember:"❌ 아직 채널에 가입하지 않았습니다.", backButton:"🔙 뒤로"
+  },
+  ja: {
+    menuOpen:"📋 メニューを開く", menuHint:"「メニューを開く」を押して選択肢を表示してください。", menuTitle:"📋 メインメニュー", closeMenu:"✖ 閉じる", backMain:"🔙 メインメニューに戻る",
+    getMovie:"🎬 映画を受け取る", submitMovie:"📤 映画を送信", requestMovie:"📝 映画をリクエスト", favorites:"❤️ お気に入り", invite:"👥 友達を招待", changeLanguage:"🌐 言語", admin:"👑 管理", otherFeatures:"その他の機能", otherFeaturesTitle:"その他の機能", advertise:"📢 広告",
+    welcome:"🎬 {name}さん、映画ボットへようこそ。", sendPrompt:"📤 ここに映画を送信してください。公開前に確認します。", movieReceived:"✅ 映画を受け取り、確認に送信しました。", requestPrompt:"📝 希望する映画のタイトルを送信してください。", requestSaved:"✅ 映画のリクエストを保存しました。", movieEmpty:"📭 現在、利用できる映画はありません。", favoritesEmpty:"❤️ お気に入りはまだありません。", languageSaved:"✅ 言語を保存しました。", joinText:"🔒 ボットを使う前にチャンネルへ参加してください。", join:"📢 チャンネルに参加", check:"✅ 参加状況を確認", notMember:"❌ まだチャンネルに参加していません。", backButton:"🔙 戻る"
+  },
+  hi: {
+    menuOpen:"📋 मेनू खोलें", menuHint:"विकल्प देखने के लिए ‘मेनू खोलें’ दबाएँ।", menuTitle:"📋 मुख्य मेनू", closeMenu:"✖ बंद करें", backMain:"🔙 मुख्य मेनू",
+    getMovie:"🎬 फ़िल्म प्राप्त करें", submitMovie:"📤 फ़िल्म भेजें", requestMovie:"📝 फ़िल्म का अनुरोध", favorites:"❤️ पसंदीदा", invite:"👥 मित्रों को आमंत्रित करें", changeLanguage:"🌐 भाषा", admin:"👑 प्रबंधन", otherFeatures:"अन्य सुविधाएँ", otherFeaturesTitle:"अन्य सुविधाएँ", advertise:"📢 विज्ञापन",
+    welcome:"🎬 नमस्ते {name}! फ़िल्म बॉट में आपका स्वागत है।", sendPrompt:"📤 अपनी फ़िल्म यहाँ भेजें। प्रकाशित होने से पहले इसकी जाँच होगी।", movieReceived:"✅ आपकी फ़िल्म मिल गई है और समीक्षा के लिए भेज दी गई है।", requestPrompt:"📝 इच्छित फ़िल्म का नाम भेजें।", requestSaved:"✅ फ़िल्म अनुरोध सहेज लिया गया।", movieEmpty:"📭 अभी कोई फ़िल्म उपलब्ध नहीं है।", favoritesEmpty:"❤️ आपकी पसंदीदा सूची खाली है।", languageSaved:"✅ भाषा सहेज ली गई।", joinText:"🔒 बॉट इस्तेमाल करने से पहले हमारे चैनल से जुड़ें।", join:"📢 चैनल से जुड़ें", check:"✅ सदस्यता जाँचें", notMember:"❌ आप अभी चैनल के सदस्य नहीं हैं।", backButton:"🔙 वापस"
+  },
+  ur: {
+    menuOpen:"📋 مینو کھولیں", menuHint:"اختیارات دیکھنے کے لیے مینو کھولیں دبائیں۔", menuTitle:"📋 مرکزی مینو", closeMenu:"✖ بند کریں", backMain:"🔙 مرکزی مینو",
+    getMovie:"🎬 فلم حاصل کریں", submitMovie:"📤 فلم بھیجیں", requestMovie:"📝 فلم کی درخواست", favorites:"❤️ پسندیدہ", invite:"👥 دوستوں کو مدعو کریں", changeLanguage:"🌐 زبان", admin:"👑 انتظام", otherFeatures:"مزید سہولیات", otherFeaturesTitle:"مزید سہولیات", advertise:"📢 اشتہار",
+    welcome:"🎬 {name}! فلم بوٹ میں خوش آمدید۔", sendPrompt:"📤 اپنی فلم یہاں بھیجیں۔ شائع ہونے سے پہلے اس کا جائزہ لیا جائے گا۔", movieReceived:"✅ آپ کی فلم موصول ہو گئی اور جائزے کے لیے بھیج دی گئی ہے۔", requestPrompt:"📝 مطلوبہ فلم کا نام بھیجیں۔", requestSaved:"✅ فلم کی درخواست محفوظ ہو گئی۔", movieEmpty:"📭 فی الحال کوئی فلم دستیاب نہیں۔", favoritesEmpty:"❤️ آپ کی پسندیدہ فہرست خالی ہے۔", languageSaved:"✅ زبان محفوظ ہو گئی۔", joinText:"🔒 بوٹ استعمال کرنے سے پہلے ہمارے چینل میں شامل ہوں۔", join:"📢 چینل میں شامل ہوں", check:"✅ رکنیت چیک کریں", notMember:"❌ آپ ابھی چینل کے رکن نہیں ہیں۔", backButton:"🔙 واپس"
+  },
+  id: {
+    menuOpen:"📋 Buka Menu", menuHint:"Ketuk ‘Buka Menu’ untuk melihat pilihan.", menuTitle:"📋 Menu Utama", closeMenu:"✖ Tutup", backMain:"🔙 Menu Utama",
+    getMovie:"🎬 Dapatkan Film", submitMovie:"📤 Kirim Film", requestMovie:"📝 Minta Film", favorites:"❤️ Favorit", invite:"👥 Undang Teman", changeLanguage:"🌐 Bahasa", admin:"👑 Admin", otherFeatures:"Fitur Lainnya", otherFeaturesTitle:"Fitur Lainnya", advertise:"📢 Iklan",
+    welcome:"🎬 Halo {name}! Selamat datang di bot film.", sendPrompt:"📤 Kirim film Anda di sini. Film akan ditinjau sebelum dipublikasikan.", movieReceived:"✅ Film Anda telah diterima dan dikirim untuk ditinjau.", requestPrompt:"📝 Kirim judul film yang Anda inginkan.", requestSaved:"✅ Permintaan film tersimpan.", movieEmpty:"📭 Belum ada film yang tersedia.", favoritesEmpty:"❤️ Daftar favorit Anda masih kosong.", languageSaved:"✅ Bahasa tersimpan.", joinText:"🔒 Bergabunglah dengan kanal kami terlebih dahulu untuk menggunakan bot.", join:"📢 Gabung Kanal", check:"✅ Periksa Keanggotaan", notMember:"❌ Anda belum bergabung dengan kanal.", backButton:"🔙 Kembali"
+  },
+  pt: {
+    menuOpen:"📋 Abrir menu", menuHint:"Toque em ‘Abrir menu’ para ver as opções.", menuTitle:"📋 Menu principal", closeMenu:"✖ Fechar", backMain:"🔙 Menu principal",
+    getMovie:"🎬 Receber filme", submitMovie:"📤 Enviar filme", requestMovie:"📝 Pedir filme", favorites:"❤️ Favoritos", invite:"👥 Convidar amigos", changeLanguage:"🌐 Idioma", admin:"👑 Administração", otherFeatures:"Outros recursos", otherFeaturesTitle:"Outros recursos", advertise:"📢 Anúncio",
+    welcome:"🎬 Olá, {name}! Bem-vindo ao bot de filmes.", sendPrompt:"📤 Envie seu filme aqui. Ele será analisado antes da publicação.", movieReceived:"✅ Seu filme foi recebido e enviado para análise.", requestPrompt:"📝 Envie o nome do filme desejado.", requestSaved:"✅ Pedido de filme salvo.", movieEmpty:"📭 Nenhum filme disponível no momento.", favoritesEmpty:"❤️ Sua lista de favoritos está vazia.", languageSaved:"✅ Idioma salvo.", joinText:"🔒 Entre primeiro no nosso canal para usar o bot.", join:"📢 Entrar no canal", check:"✅ Verificar inscrição", notMember:"❌ Você ainda não entrou no canal.", backButton:"🔙 Voltar"
+  },
+  it: {
+    menuOpen:"📋 Apri menu", menuHint:"Tocca ‘Apri menu’ per vedere le opzioni.", menuTitle:"📋 Menu principale", closeMenu:"✖ Chiudi", backMain:"🔙 Menu principale",
+    getMovie:"🎬 Ricevi un film", submitMovie:"📤 Invia un film", requestMovie:"📝 Richiedi un film", favorites:"❤️ Preferiti", invite:"👥 Invita amici", changeLanguage:"🌐 Lingua", admin:"👑 Gestione", otherFeatures:"Altre funzioni", otherFeaturesTitle:"Altre funzioni", advertise:"📢 Pubblicità",
+    welcome:"🎬 Ciao {name}! Benvenuto nel bot dei film.", sendPrompt:"📤 Invia qui il tuo film. Sarà controllato prima della pubblicazione.", movieReceived:"✅ Il tuo film è stato ricevuto e inviato per la revisione.", requestPrompt:"📝 Invia il titolo del film desiderato.", requestSaved:"✅ Richiesta del film salvata.", movieEmpty:"📭 Al momento non ci sono film disponibili.", favoritesEmpty:"❤️ La tua lista dei preferiti è vuota.", languageSaved:"✅ Lingua salvata.", joinText:"🔒 Unisciti prima al nostro canale per usare il bot.", join:"📢 Unisciti al canale", check:"✅ Verifica iscrizione", notMember:"❌ Non hai ancora aderito al canale.", backButton:"🔙 Indietro"
+  },
+  sw: {
+    menuOpen:"📋 Fungua menyu", menuHint:"Bonyeza ‘Fungua menyu’ kuona chaguo.", menuTitle:"📋 Menyu kuu", closeMenu:"✖ Funga", backMain:"🔙 Menyu kuu",
+    getMovie:"🎬 Pokea filamu", submitMovie:"📤 Tuma filamu", requestMovie:"📝 Omba filamu", favorites:"❤️ Vipendwa", invite:"👥 Alika marafiki", changeLanguage:"🌐 Lugha", admin:"👑 Usimamizi", otherFeatures:"Vipengele vingine", otherFeaturesTitle:"Vipengele vingine", advertise:"📢 Tangazo",
+    welcome:"🎬 Habari {name}! Karibu kwenye roboti ya filamu.", sendPrompt:"📤 Tuma filamu yako hapa. Itakaguliwa kabla ya kuchapishwa.", movieReceived:"✅ Filamu yako imepokelewa na kutumwa ikaguliwe.", requestPrompt:"📝 Tuma jina la filamu unayotaka.", requestSaved:"✅ Ombi la filamu limehifadhiwa.", movieEmpty:"📭 Hakuna filamu zinazopatikana kwa sasa.", favoritesEmpty:"❤️ Orodha yako ya vipendwa haina kitu.", languageSaved:"✅ Lugha imehifadhiwa.", joinText:"🔒 Jiunge na chaneli yetu kwanza ili kutumia roboti.", join:"📢 Jiunge na chaneli", check:"✅ Angalia uanachama", notMember:"❌ Bado hujajiunga na chaneli.", backButton:"🔙 Rudi"
+  },
+  am: {
+    menuOpen:"📋 ምናሌ ክፈት", menuHint:"አማራጮችን ለማየት ምናሌ ክፈትን ይጫኑ።", menuTitle:"📋 ዋና ምናሌ", closeMenu:"✖ ዝጋ", backMain:"🔙 ዋና ምናሌ",
+    getMovie:"🎬 ፊልም ተቀበል", submitMovie:"📤 ፊልም ላክ", requestMovie:"📝 ፊልም ጠይቅ", favorites:"❤️ ተወዳጆች", invite:"👥 ጓደኞችን ጋብዝ", changeLanguage:"🌐 ቋንቋ", admin:"👑 አስተዳደር", otherFeatures:"ተጨማሪ ባህሪያት", otherFeaturesTitle:"ተጨማሪ ባህሪያት", advertise:"📢 ማስታወቂያ",
+    welcome:"🎬 ሰላም {name}! ወደ ፊልም ቦቱ እንኳን በደህና መጡ።", sendPrompt:"📤 ፊልምዎን እዚህ ይላኩ። ከመታተሙ በፊት ይመረመራል።", movieReceived:"✅ ፊልምዎ ተቀብሏል እና ለግምገማ ተልኳል።", requestPrompt:"📝 የሚፈልጉትን ፊልም ስም ይላኩ።", requestSaved:"✅ የፊልም ጥያቄዎ ተመዝግቧል።", movieEmpty:"📭 በአሁኑ ጊዜ ፊልም የለም።", favoritesEmpty:"❤️ የተወዳጆች ዝርዝርዎ ባዶ ነው።", languageSaved:"✅ ቋንቋው ተቀምጧል።", joinText:"🔒 ቦቱን ለመጠቀም መጀመሪያ ወደ ቻናላችን ይቀላቀሉ።", join:"📢 ቻናሉን ይቀላቀሉ", check:"✅ አባልነትን ያረጋግጡ", notMember:"❌ ገና ወደ ቻናሉ አልተቀላቀሉም።", backButton:"🔙 ተመለስ"
+  },
+  af: {
+    menuOpen:"📋 Maak spyskaart oop", menuHint:"Tik op ‘Maak spyskaart oop’ om die opsies te sien.", menuTitle:"📋 Hoofkieslys", closeMenu:"✖ Maak toe", backMain:"🔙 Hoofkieslys",
+    getMovie:"🎬 Kry film", submitMovie:"📤 Stuur film", requestMovie:"📝 Versoek film", favorites:"❤️ Gunstelinge", invite:"👥 Nooi vriende", changeLanguage:"🌐 Taal", admin:"👑 Bestuur", otherFeatures:"Ander funksies", otherFeaturesTitle:"Ander funksies", advertise:"📢 Advertensie",
+    welcome:"🎬 Hallo {name}! Welkom by die filmbot.", sendPrompt:"📤 Stuur jou film hier. Dit sal nagegaan word voordat dit gepubliseer word.", movieReceived:"✅ Jou film is ontvang en vir hersiening gestuur.", requestPrompt:"📝 Stuur die naam van die film wat jy soek.", requestSaved:"✅ Jou filmversoek is gestoor.", movieEmpty:"📭 Geen films is tans beskikbaar nie.", favoritesEmpty:"❤️ Jou gunstelinglys is leeg.", languageSaved:"✅ Taal gestoor.", joinText:"🔒 Sluit eers by ons kanaal aan om die bot te gebruik.", join:"📢 Sluit by kanaal aan", check:"✅ Kontroleer lidmaatskap", notMember:"❌ Jy is nog nie by die kanaal aangesluit nie.", backButton:"🔙 Terug"
+  },
+  he: {
+    menuOpen:"📋 פתח תפריט", menuHint:"לחצו על ‘פתח תפריט’ כדי לראות את האפשרויות.", menuTitle:"📋 תפריט ראשי", closeMenu:"✖ סגור", backMain:"🔙 תפריט ראשי",
+    getMovie:"🎬 קבלת סרט", submitMovie:"📤 שליחת סרט", requestMovie:"📝 בקשת סרט", favorites:"❤️ מועדפים", invite:"👥 הזמנת חברים", changeLanguage:"🌐 שפה", admin:"👑 ניהול", otherFeatures:"אפשרויות נוספות", otherFeaturesTitle:"אפשרויות נוספות", advertise:"📢 פרסום",
+    welcome:"🎬 שלום {name}! ברוכים הבאים לבוט הסרטים.", sendPrompt:"📤 שלחו כאן את הסרט. הוא ייבדק לפני הפרסום.", movieReceived:"✅ הסרט התקבל ונשלח לבדיקה.", requestPrompt:"📝 שלחו את שם הסרט המבוקש.", requestSaved:"✅ בקשת הסרט נשמרה.", movieEmpty:"📭 כרגע אין סרטים זמינים.", favoritesEmpty:"❤️ רשימת המועדפים ריקה.", languageSaved:"✅ השפה נשמרה.", joinText:"🔒 הצטרפו תחילה לערוץ שלנו כדי להשתמש בבוט.", join:"📢 הצטרפות לערוץ", check:"✅ בדיקת חברות", notMember:"❌ עדיין לא הצטרפתם לערוץ.", backButton:"🔙 חזרה"
+  },
+  uk: {
+    menuOpen:"📋 Відкрити меню", menuHint:"Натисніть «Відкрити меню», щоб побачити параметри.", menuTitle:"📋 Головне меню", closeMenu:"✖ Закрити", backMain:"🔙 Головне меню",
+    getMovie:"🎬 Отримати фільм", submitMovie:"📤 Надіслати фільм", requestMovie:"📝 Замовити фільм", favorites:"❤️ Обране", invite:"👥 Запросити друзів", changeLanguage:"🌐 Мова", admin:"👑 Керування", otherFeatures:"Інші функції", otherFeaturesTitle:"Інші функції", advertise:"📢 Реклама",
+    welcome:"🎬 Вітаємо, {name}! Ласкаво просимо до кінобота.", sendPrompt:"📤 Надішліть сюди фільм. Перед публікацією його буде перевірено.", movieReceived:"✅ Фільм отримано та надіслано на перевірку.", requestPrompt:"📝 Надішліть назву бажаного фільму.", requestSaved:"✅ Запит на фільм збережено.", movieEmpty:"📭 Наразі немає доступних фільмів.", favoritesEmpty:"❤️ Ваш список обраного порожній.", languageSaved:"✅ Мову збережено.", joinText:"🔒 Спочатку приєднайтеся до нашого каналу, щоб користуватися ботом.", join:"📢 Приєднатися до каналу", check:"✅ Перевірити підписку", notMember:"❌ Ви ще не приєдналися до каналу.", backButton:"🔙 Назад"
+  },
+  uz: {
+    menuOpen:"📋 Menyuni ochish", menuHint:"Variantlarni ko‘rish uchun «Menyuni ochish» tugmasini bosing.", menuTitle:"📋 Asosiy menyu", closeMenu:"✖ Yopish", backMain:"🔙 Asosiy menyu",
+    getMovie:"🎬 Film olish", submitMovie:"📤 Film yuborish", requestMovie:"📝 Film so‘rash", favorites:"❤️ Sevimlilar", invite:"👥 Do‘stlarni taklif qilish", changeLanguage:"🌐 Til", admin:"👑 Boshqaruv", otherFeatures:"Boshqa imkoniyatlar", otherFeaturesTitle:"Boshqa imkoniyatlar", advertise:"📢 Reklama",
+    welcome:"🎬 Salom, {name}! Kino botiga xush kelibsiz.", sendPrompt:"📤 Filmingizni shu yerga yuboring. E’lon qilinishidan oldin tekshiriladi.", movieReceived:"✅ Filmingiz qabul qilindi va tekshiruvga yuborildi.", requestPrompt:"📝 Kerakli film nomini yuboring.", requestSaved:"✅ Film so‘rovi saqlandi.", movieEmpty:"📭 Hozircha filmlar mavjud emas.", favoritesEmpty:"❤️ Sevimlilar ro‘yxati bo‘sh.", languageSaved:"✅ Til saqlandi.", joinText:"🔒 Botdan foydalanish uchun avval kanalimizga qo‘shiling.", join:"📢 Kanalga qo‘shilish", check:"✅ A’zolikni tekshirish", notMember:"❌ Siz hali kanalga qo‘shilmagansiz.", backButton:"🔙 Orqaga"
+  },
+  az: {
+    menuOpen:"📋 Menyunu aç", menuHint:"Seçimləri görmək üçün «Menyunu aç» düyməsinə toxunun.", menuTitle:"📋 Əsas menyu", closeMenu:"✖ Bağla", backMain:"🔙 Əsas menyu",
+    getMovie:"🎬 Film al", submitMovie:"📤 Film göndər", requestMovie:"📝 Film istə", favorites:"❤️ Sevimlilər", invite:"👥 Dostları dəvət et", changeLanguage:"🌐 Dil", admin:"👑 İdarəetmə", otherFeatures:"Digər imkanlar", otherFeaturesTitle:"Digər imkanlar", advertise:"📢 Reklam",
+    welcome:"🎬 Salam, {name}! Film botuna xoş gəlmisiniz.", sendPrompt:"📤 Filminizi buraya göndərin. Yayımlanmadan əvvəl yoxlanılacaq.", movieReceived:"✅ Filminiz qəbul edildi və yoxlanışa göndərildi.", requestPrompt:"📝 İstədiyiniz filmin adını göndərin.", requestSaved:"✅ Film sorğusu yadda saxlanıldı.", movieEmpty:"📭 Hazırda film yoxdur.", favoritesEmpty:"❤️ Sevimlilər siyahınız boşdur.", languageSaved:"✅ Dil yadda saxlanıldı.", joinText:"🔒 Botdan istifadə etmək üçün əvvəlcə kanalımıza qoşulun.", join:"📢 Kanala qoşul", check:"✅ Üzvlüyü yoxla", notMember:"❌ Hələ kanala qoşulmamısınız.", backButton:"🔙 Geri"
+  }
+};
+for (const [code, translations] of Object.entries(NEW_LANGUAGE_TEXT)) {
+  TEXT[code] = { ...TEXT.en, ...translations };
+}
 
 function normalizeLanguage(language) {
   const code = String(language || "fa").toLowerCase();
@@ -1140,10 +1355,11 @@ async function savePending(env, list) {
 async function saveSubmittedMovie(env, message, user) {
   let type = null;
   let fileId = null;
-  if (message.video) {
+  if (message.video?.file_id) {
     type = "video";
     fileId = message.video.file_id;
-  } else if (message.document) {
+  } else if (message.document?.file_id && /^video\//i.test(String(message.document.mime_type || ""))) {
+    // Telegram may deliver a video sent as a file in the document field.
     type = "document";
     fileId = message.document.file_id;
   }
@@ -1563,7 +1779,7 @@ async function showAdminUsers(env, chatId, page = 0) {
   const start = safePage * USER_PAGE_SIZE;
   const current = users.slice(start, start + USER_PAGE_SIZE);
   const rows = current.map((user, index) => ([{
-    text: `👤 ${start + index + 1}. ${String(user.first_name || user.username || user.id).slice(0, 30)}`,
+    text: `${user.blocked ? "🚫" : "👤"} ${start + index + 1}. ${String(user.first_name || user.username || user.id).slice(0, 30)}`,
     callback_data: `adminuser:view:${user.id}:${safePage}`
   }]));
   const nav = [];
@@ -1589,10 +1805,17 @@ async function showUserProfileForAdmin(env, callback, targetId, page = 0) {
   const language = langOf(admin);
   const targetLanguage = langOf(user);
   const targetLanguageNameFa = ({
-    fa: "فارسی", en: "انگلیسی", ar: "عربی", tr: "ترکی", ru: "روسی", es: "اسپانیایی"
+    fa:"فارسی", en:"انگلیسی", ar:"عربی", tr:"ترکی", ru:"روسی", es:"اسپانیایی",
+    fr:"فرانسوی", de:"آلمانی", nl:"هلندی", zh:"چینی", ko:"کره‌ای", ja:"ژاپنی",
+    hi:"هندی", ur:"اردو", id:"اندونزیایی", pt:"پرتغالی", it:"ایتالیایی",
+    sw:"سواحیلی", am:"امهری", af:"آفریکانس", he:"عبری", uk:"اوکراینی",
+    uz:"ازبکی", az:"ترکی آذربایجانی"
   })[targetLanguage] || targetLanguage;
   const targetLanguageNameEn = ({
-    fa: "Persian", en: "English", ar: "Arabic", tr: "Turkish", ru: "Russian", es: "Spanish"
+    fa:"Persian", en:"English", ar:"Arabic", tr:"Turkish", ru:"Russian", es:"Spanish",
+    fr:"French", de:"German", nl:"Dutch", zh:"Mandarin Chinese", ko:"Korean", ja:"Japanese",
+    hi:"Hindi", ur:"Urdu", id:"Indonesian", pt:"Portuguese", it:"Italian", sw:"Swahili",
+    am:"Amharic", af:"Afrikaans", he:"Hebrew", uk:"Ukrainian", uz:"Uzbek", az:"Azerbaijani Turkish"
   })[targetLanguage] || targetLanguage;
   const text = language === "fa"
     ? [
@@ -1628,10 +1851,20 @@ async function showUserProfileForAdmin(env, callback, targetId, page = 0) {
         `👑 Admin: ${isAdminUser ? "Yes" : "No"}`
       ].join("\n");
   await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
+  const userControls = [];
+  if (!isAdminUser && String(targetId) !== getAdminId(env)) {
+    userControls.push([{
+      text: user.blocked
+        ? (language === "fa" ? "🟢 رفع مسدودی کاربر" : "🟢 Unblock User")
+        : (language === "fa" ? "🚫 مسدود کردن کاربر" : "🚫 Block User"),
+      callback_data: `adminuser:toggle_block:${user.id}:${page}`
+    }]);
+  }
+  userControls.push([{ text: language === "fa" ? "🔙 بازگشت به لیست کاربران" : "🔙 Back to users", callback_data: `adminuser:list:${page}` }]);
   await telegram(env, "sendMessage", {
     chat_id: callback.message.chat.id,
     text,
-    reply_markup: { inline_keyboard: [[{ text: language === "fa" ? "🔙 بازگشت به لیست کاربران" : "🔙 Back to users", callback_data: `adminuser:list:${page}` }]] }
+    reply_markup: { inline_keyboard: userControls }
   });
 }
 
@@ -2176,6 +2409,58 @@ async function removeApprovedAdmin(env, callback, targetId) {
 }
 
 /* =========================================================
+   Group mode
+========================================================= */
+
+const GROUP_MENU_COMMANDS = [
+  { command: "start", description: "Open SUPER MAN in private chat" },
+  { command: "menu", description: "Open the SUPER MAN menu" }
+];
+
+async function installGroupMenu(env, chatId) {
+  return await telegram(env, "setMyCommands", {
+    commands: GROUP_MENU_COMMANDS,
+    scope: { type: "chat", chat_id: chatId }
+  });
+}
+
+async function handleMyChatMember(env, update) {
+  const chat = update.chat;
+  if (!chat || !["group", "supergroup"].includes(chat.type)) return;
+  const status = update.new_chat_member?.status;
+  if (status === "administrator") {
+    await installGroupMenu(env, chat.id).catch(error => console.error("Group menu setup error:", error));
+  } else if (status === "left" || status === "kicked") {
+    await telegram(env, "deleteMyCommands", {
+      scope: { type: "chat", chat_id: chat.id }
+    }).catch(() => {});
+  }
+}
+
+async function handleGroupCommand(env, message, user) {
+  const text = String(message.text || "").trim();
+  if (!/^\/(?:start|menu)(?:@\w+)?(?:\s|$)/i.test(text)) return;
+
+  const me = await telegram(env, "getMe", {});
+  if (!me?.ok || !me.result?.id || !me.result?.username) return;
+  const botStatus = await telegram(env, "getChatMember", {
+    chat_id: message.chat.id,
+    user_id: me.result.id
+  });
+  if (!botStatus?.ok || botStatus.result?.status !== "administrator") return;
+
+  await installGroupMenu(env, message.chat.id).catch(() => {});
+  const deepLink = `https://t.me/${me.result.username}?start=group_${message.chat.id}`;
+  await telegram(env, "sendMessage", {
+    chat_id: message.chat.id,
+    text: tr(user, "groupPrivatePrompt"),
+    reply_markup: {
+      inline_keyboard: [[{ text: "🎬 Open SUPER MAN", url: deepLink }]]
+    }
+  });
+}
+
+/* =========================================================
    Main update handler
 ========================================================= */
 
@@ -2307,6 +2592,7 @@ async function handleReplyMenuButton(env, message, user, ctx) {
   const chatId = message.chat.id;
 
   if ([tr(user, "menuOpen"), "📋 باز کردن منو", "📋 Open Menu"].includes(text)) {
+    await sendSectionSticker(env, chatId, "menu");
     await telegram(env, "sendMessage", {
       chat_id: chatId,
       text: tr(user, "menuTitle"),
@@ -2316,6 +2602,7 @@ async function handleReplyMenuButton(env, message, user, ctx) {
   }
 
   if ([tr(user, "closeMenu"), "⚫ بستن منو", "⚫ Close Menu"].includes(text)) {
+    await sendSectionSticker(env, chatId, "menu");
     await telegram(env, "sendMessage", {
       chat_id: chatId,
       text: tr(user, "menuClosed"),
@@ -2325,6 +2612,7 @@ async function handleReplyMenuButton(env, message, user, ctx) {
   }
 
   if ([tr(user, "backMain"), "⚫ بازگشت به منوی اصلی", "⚫ Back to Main Menu"].includes(text)) {
+    await sendSectionSticker(env, chatId, "menu");
     await telegram(env, "sendMessage", {
       chat_id: chatId,
       text: tr(user, "menuTitle"),
@@ -2334,6 +2622,7 @@ async function handleReplyMenuButton(env, message, user, ctx) {
   }
 
   if ([tr(user, "otherFeatures"), tr(user, "otherFeaturesTitle")].includes(text)) {
+    await sendSectionSticker(env, chatId, "menu");
     const admin = await isAnyAdmin(env, user.id);
     await telegram(env, "sendMessage", {
       chat_id: chatId,
@@ -2366,10 +2655,19 @@ async function handleReplyMenuButton(env, message, user, ctx) {
   }
 
   await deleteKey(env, `state:${user.id}`);
+  const stickerByAction = {
+    get: "get_movie", submit: "submit_movie", request: "request_movie",
+    favorites: "favorites", invite: "invite", language: "language",
+    advertise: "advertisements", admin: "admin"
+  };
+  await sendSectionSticker(env, chatId, stickerByAction[action]);
   if (action === "get") {
     await getMovieForUser(env, chatId, user, ctx);
   } else if (action === "submit") {
-         await telegram(env, "sendMessage", { chat_id: chatId, text: tr(user, "sendPrompt") });
+    // This state was missing in the reply-keyboard path, so uploaded videos were
+    // treated as ordinary files instead of being sent to the moderation queue.
+    await env.BOT_DATA.put(`state:${user.id}`, "submit", { expirationTtl: 1800 });
+    await telegram(env, "sendMessage", { chat_id: chatId, text: tr(user, "sendPrompt") });
   } else if (action === "request") {
     await env.BOT_DATA.put(`state:${user.id}`, "request");
     await telegram(env, "sendMessage", { chat_id: chatId, text: tr(user, "requestPrompt") });
@@ -2390,12 +2688,23 @@ async function handleReplyMenuButton(env, message, user, ctx) {
 
 async function handleMessage(env, message, ctx) {
   if (!message.from) return;
+  const isGroup = ["group", "supergroup"].includes(message.chat?.type);
+  if (isGroup && !/^\/(?:start|menu)(?:@\w+)?(?:\s|$)/i.test(String(message.text || "").trim())) {
+    // Deliberately ignore ordinary group messages, videos, and stickers.
+    return;
+  }
+
   const user = await ensureUser(env, message.from);
   user.last_active = now();
   await saveUser(env, user);
 
-  if (user.blocked) {
-    await telegram(env, "sendMessage", { chat_id: message.chat.id, text: tr(user, "blocked") });
+  if (user.blocked && !isMainAdmin(env, user.id)) {
+    if (!isGroup) await telegram(env, "sendMessage", { chat_id: message.chat.id, text: tr(user, "blocked") });
+    return;
+  }
+
+  if (isGroup) {
+    await handleGroupCommand(env, message, user);
     return;
   }
 
@@ -2405,6 +2714,44 @@ async function handleMessage(env, message, ctx) {
   }
 
   const activeState = await env.BOT_DATA.get(`state:${user.id}`);
+
+  if (message.chat.type === "private" && isMainAdmin(env, user.id) && message.text) {
+    const setupCommand = message.text.trim().match(/^\/setsticker(?:@\w+)?(?:\s+([a-z0-9_]+))?$/i);
+    if (setupCommand) {
+      const key = String(setupCommand[1] || "").toLowerCase();
+      if (!STICKER_KEYS.includes(key)) {
+        await telegram(env, "sendMessage", {
+          chat_id: message.chat.id,
+          text: `🎨 برای تنظیم استیکر، دستور زیر را بفرستید و سپس خود استیکر را ارسال کنید:\n/setsticker get_movie\n\nکلیدهای مجاز:\n${STICKER_KEYS.join(", ")}`
+        });
+        return;
+      }
+      await env.BOT_DATA.put(`state:${user.id}`, `sticker_setup:${key}`, { expirationTtl: 600 });
+      await telegram(env, "sendMessage", {
+        chat_id: message.chat.id,
+        text: `🎨 استیکر بخش «${key}» را در پیام بعدی ارسال کنید. برای لغو /cancel را بفرستید.`
+      });
+      return;
+    }
+  }
+
+  if (typeof activeState === "string" && activeState.startsWith("sticker_setup:")) {
+    if (message.text?.trim() === "/cancel") {
+      await deleteKey(env, `state:${user.id}`);
+      await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "✅ تنظیم استیکر لغو شد." });
+      return;
+    }
+    const stickerKey = activeState.slice("sticker_setup:".length);
+    if (message.sticker?.file_id && STICKER_KEYS.includes(stickerKey) && isMainAdmin(env, user.id)) {
+      await env.BOT_DATA.put(`section_sticker:${stickerKey}`, message.sticker.file_id);
+      await deleteKey(env, `state:${user.id}`);
+      await telegram(env, "sendMessage", { chat_id: message.chat.id, text: `✅ استیکر بخش «${stickerKey}» ذخیره شد.` });
+      return;
+    }
+    await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "لطفاً یک استیکر ارسال کنید یا برای لغو /cancel را بفرستید." });
+    return;
+  }
+
   if (typeof activeState === "string" && activeState.startsWith("admin_announcement_text:")) {
     const targetLanguage = normalizeLanguage(activeState.split(":")[1]);
     if (!(await isAnyAdmin(env, user.id))) {
@@ -2534,6 +2881,12 @@ async function handleMessage(env, message, ctx) {
       await telegram(env, "sendMessage", { chat_id: message.chat.id, text: tr(user, "sendPrompt") });
       return;
     }
+    const isVideo = Boolean(message.video?.file_id) ||
+      (Boolean(message.document?.file_id) && /^video\//i.test(String(message.document.mime_type || "")));
+    if (!isVideo) {
+      await telegram(env, "sendMessage", { chat_id: message.chat.id, text: tr(user, "sendPrompt") });
+      return;
+    }
     await deleteKey(env, `state:${user.id}`);
     await handleSubmittedMovie(env, message);
     return;
@@ -2624,7 +2977,7 @@ async function handleAdminCallback(env, callback, ctx) {
     const user = await ensureUser(env, callback.from);
     await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
     await showAdminPanel(env, chatId, user);
-    return;
+      return;
   }
 
   if (data === "admin:ads") {
@@ -2805,6 +3158,24 @@ async function handleAdminCallback(env, callback, ctx) {
     return;
   }
 
+  if (data.startsWith("adminuser:toggle_block:")) {
+    const parts = data.split(":");
+    const targetId = String(parts[2] || "");
+    const page = Number(parts[3] || 0);
+    if (!targetId || targetId === getAdminId(env) || await isAnyAdmin(env, targetId)) {
+      await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "⛔ این حساب قابل مسدودسازی نیست.", show_alert: true });
+      return;
+    }
+    const target = await getUser(env, targetId);
+    target.blocked = !Boolean(target.blocked);
+    target.blocked_at = target.blocked ? now() : null;
+    target.blocked_by = target.blocked ? userId : null;
+    await saveUser(env, target);
+    await logAction(env, userId, target.blocked ? "user_blocked" : "user_unblocked", { target: targetId });
+    await showUserProfileForAdmin(env, callback, targetId, page);
+    return;
+  }
+
   if (data.startsWith("adminuser:list:")) {
     await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
     await showAdminUsers(env, chatId, Number(data.split(":")[2] || 0));
@@ -2871,6 +3242,18 @@ async function handleRequestCallback(env, callback) {
 async function handleCallback(env, callback, ctx) {
   const data = callback.data || "";
   try {
+    const callbackUser = await ensureUser(env, callback.from);
+    if (callbackUser.blocked && !isMainAdmin(env, callback.from.id)) {
+      await telegram(env, "answerCallbackQuery", {
+        callback_query_id: callback.id,
+        text: tr(callbackUser, "blocked"),
+        show_alert: true
+      });
+      return;
+    }
+    const stickerChatId = callback.message?.chat?.id;
+    const stickerKey = stickerKeyForCallback(data);
+    if (stickerChatId && stickerKey) await sendSectionSticker(env, stickerChatId, stickerKey);
     if (data.startsWith("lang:")) return await handleLanguageCallback(env, callback);
     if (data === "check_membership") return await handleMembershipCallback(env, callback);
     if (data.startsWith("menu:")) {
@@ -2900,6 +3283,7 @@ async function handleCallback(env, callback, ctx) {
 ========================================================= */
 
 async function processUpdate(env, update, ctx) {
+  if (update.my_chat_member) await handleMyChatMember(env, update.my_chat_member);
   if (update.message) await handleMessage(env, update.message, ctx);
   if (update.callback_query) await handleCallback(env, update.callback_query, ctx);
 }
@@ -2918,4 +3302,3 @@ export default {
     }
   }
 }; 
-   
