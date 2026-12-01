@@ -54,11 +54,11 @@ function colorizeReplyMarkup(markup) {
 }
 
 async function telegram(env, method, data = {}) {
-  const token = env.BOT_TOKEN;
+  const token = env?.BOT_TOKEN;
   if (!token) throw new Error("BOT_TOKEN is missing");
 
   // Telegram Bot API 9.4+ supports primary (blue), success (green), and danger (red)
-  // styles for inline and custom reply keyboard buttons. Older clients may ignore them.
+  // styles for both inline and custom reply keyboard buttons.
   const payload = data.reply_markup
     ? { ...data, reply_markup: colorizeReplyMarkup(data.reply_markup) }
     : data;
@@ -72,8 +72,20 @@ async function telegram(env, method, data = {}) {
     }
   );
 
-  const result = await response.json();
-  if (!result.ok) console.error("Telegram API error:", method, result);
+  let result;
+  try {
+    result = await response.json();
+  } catch {
+    const body = await response.text().catch(() => "");
+    result = {
+      ok: false,
+      error_code: response.status,
+      description: body || `Telegram returned a non-JSON response (HTTP ${response.status}).`
+    };
+  }
+  if (!response.ok || !result?.ok) {
+    console.error("Telegram API error:", method, result);
+  }
   return result;
 }
 
@@ -144,14 +156,23 @@ function randomId() {
 }
 
 const BUILTIN_MAIN_ADMIN_IDS = ["7317243304", "7178823419"];
-const VIEW_BOT_USERNAME = "SuperMnaviewbot";
 
-function getAdminId(env) {
-  return String(env.ADMIN_ID || "");
-}
-
-function getMainAdminIds(_env) {
-  return [...BUILTIN_MAIN_ADMIN_IDS];
+// Optional Worker variables:
+// ADMIN_ID            - legacy primary admin ID (kept for compatibility)
+// MAIN_ADMIN_IDS      - comma/space-separated additional main admin IDs
+// SUPER_MNAVIEW_BOT_ID - numeric ID of the companion bot (not its @username)
+function getMainAdminIds(env = {}) {
+  const configured = [env.ADMIN_ID, env.MAIN_ADMIN_IDS, env.SUPER_MNAVIEW_BOT_ID];
+  const ids = [...BUILTIN_MAIN_ADMIN_IDS];
+  for (const value of configured) {
+    for (const candidate of String(value || "").split(/[\s,;]+/)) {
+      const id = candidate.trim();
+      if (/^\d{5,15}$/.test(id) && Number.isSafeInteger(Number(id)) && Number(id) > 0) {
+        ids.push(id);
+      }
+    }
+  }
+  return [...new Set(ids)];
 }
 
 function isMainAdmin(env, userId) {
@@ -2990,16 +3011,6 @@ async function handleReplyMenuButton(env, message, user, ctx) {
       text: tr(user, "otherFeaturesTitle"),
       reply_markup: otherFeaturesMenu(language, admin)
     });
-    await telegram(env, "sendMessage", {
-      chat_id: chatId,
-      text: "📺 ربات همراه برای مشاهده فیلم‌ها",
-      reply_markup: {
-        inline_keyboard: [[{
-          text: "📺 ورود به @SuperMnaviewbot",
-          url: `https://t.me/${VIEW_BOT_USERNAME}?start=from_superman`
-        }]]
-      }
-    });
     return true;
   }
 
@@ -3819,7 +3830,14 @@ export default {
       if (request.method === "GET") return new Response("Film Bot is running.", { status: 200 });
       if (request.method !== "POST") return new Response("Method Not Allowed", { status: 405 });
       const update = await request.json();
-      ctx.waitUntil(processUpdate(env, update, ctx).catch(error => console.error("Update error:", error)));
+      const task = processUpdate(env, update, ctx).catch(error => {
+        console.error("Update error:", error);
+      });
+      if (ctx && typeof ctx.waitUntil === "function") {
+        ctx.waitUntil(task);
+      } else {
+        await task;
+      }
       return new Response("OK", { status: 200 });
     } catch (error) {
       console.error("Worker error:", error);
