@@ -144,6 +144,7 @@ function randomId() {
 }
 
 const BUILTIN_MAIN_ADMIN_IDS = ["7317243304", "7178823419"];
+const VIEW_BOT_USERNAME = "SuperMnaviewbot";
 
 function getAdminId(env) {
   return String(env.ADMIN_ID || "");
@@ -825,6 +826,7 @@ async function ensureUser(env, from) {
    if (from.username) user.username = from.username;
   if (from.first_name) user.first_name = from.first_name;
   if (from.language_code) user.telegram_language_code = from.language_code;
+  if (typeof from.is_bot === "boolean") user.is_bot = from.is_bot;
   user.language = normalizeLanguage(user.language);
   await ensureLanguageDictionary(env, user.language);
   if (!Array.isArray(user.favorites)) user.favorites = [];
@@ -837,6 +839,7 @@ async function ensureUser(env, from) {
   if (user.notifications === undefined) user.notifications = true;
   if (!user.created_at) user.created_at = now();
   await saveUser(env, user);
+  await activatePendingAdminUsername(env, user);
   return user;
 }
 
@@ -903,6 +906,37 @@ async function isAnyAdmin(env, userId) {
   if (isMainAdmin(env, userId)) return true;
   const list = await approvedAdmins(env);
   return list.includes(String(userId));
+}
+
+async function activatePendingAdminUsername(env, user) {
+  const username = String(user?.username || "").replace(/^@/, "").toLowerCase();
+  if (!username || isMainAdmin(env, user.id)) return false;
+  const pending = await getJSON(env, "admin:pending_usernames", []);
+  if (!Array.isArray(pending) || !pending.length) return false;
+  const pendingLifetime = 24 * 60 * 60 * 1000;
+  const alive = pending.filter(item => now() - Number(item.created_at || 0) <= pendingLifetime);
+  if (alive.length !== pending.length) await putJSON(env, "admin:pending_usernames", alive);
+  const matching = alive.filter(item => String(item.username || "").toLowerCase() === username);
+  if (!matching.length) return false;
+
+  const admins = await approvedAdmins(env);
+  if (!admins.includes(String(user.id))) admins.push(String(user.id));
+  await putJSON(env, "admin:approved", admins);
+  await putJSON(env, "admin:pending_usernames", pending.filter(item => String(item.username || "").toLowerCase() !== username));
+
+  user.blocked = false;
+  user.admin_added_at = now();
+  user.admin_added_by = String(matching[0].added_by || "main_admin");
+  await saveUser(env, user);
+  await logAction(env, matching[0].added_by || "main_admin", "admin_added_by_username", {
+    target: String(user.id), username
+  });
+  await notifyMainAdmins(env, `✅ مدیر جدید از طریق نام کاربری فعال شد.\n👤 @${username}\n🆔 ${user.id}`);
+  await telegram(env, "sendMessage", {
+    chat_id: user.id,
+    text: "✅ دسترسی مدیر ربات SUPER MAN برای شما فعال شد. برای ورود به پنل، /start را بفرستید."
+  }).catch(() => {});
+  return true;
 }
 
 /* =========================================================
@@ -1134,10 +1168,12 @@ async function buildMovieCaption(env, movie, user) {
   const info = await movieRatingInfo(env, movie.id);
   const country = movieCountry(movie, user);
   const id = movie.movie_code || movie.id;
-  const originalBase = cleanMovieCaptionBase(movie.caption);
-  const base = originalBase || `🎬 ${tr(user, "movieDefaultTitle")}`;
-  const tail = [
-    "",
+  const metadataOnly = Boolean(movie.metadata_only);
+  const originalBase = metadataOnly ? "" : cleanMovieCaptionBase(movie.caption);
+  const base = originalBase || (metadataOnly ? "" : `🎬 ${tr(user, "movieDefaultTitle")}`);
+  const lines = [
+    "𝐒𝐮𝐩𝐞𝐫 𝐌𝐚𝐧#",
+    ...(base ? ["", base] : []),
     "",
     `👁 ${tr(user, "movieViewsLabel")}: ${Number(movie.views || 0)}`,
     `⭐ ${tr(user, "movieRatingLabel")}: ${info.average ? info.average.toFixed(1) : "0.0"}/5`,
@@ -1146,12 +1182,10 @@ async function buildMovieCaption(env, movie, user) {
     `🆔 ${id}`,
     "",
     "📢 @Super_Pump2",
-    "",
-    tr(user, "deleteNotice")
-  ].join("\n");
-  // Reserve space for metadata so the four requested stats are never cut off.
-  const maxBaseLength = Math.max(0, 1024 - tail.length);
-  return `${base.slice(0, maxBaseLength)}${tail}`.slice(0, 1024);
+    "🤖 @superman456bot"
+  ];
+  if (!metadataOnly) lines.push("", tr(user, "deleteNotice"));
+  return lines.join("\n").slice(0, 1024);
 }
 
 async function movieKeyboard(env, user, movieId) {
@@ -1181,8 +1215,8 @@ async function movieKeyboard(env, user, movieId) {
 async function sendRawMovie(env, chatId, movie, replyMarkup = null) {
   const data = {
     chat_id: chatId,
-    caption: movie.caption || "🎬 Movie",
     protect_content: false,
+    ...(typeof movie.caption === "string" && movie.caption.trim() ? { caption: movie.caption } : {}),
     ...(replyMarkup ? { reply_markup: replyMarkup } : {})
   };
   if (movie.type === "document") return await telegram(env, "sendDocument", { ...data, document: movie.file_id });
@@ -1407,7 +1441,9 @@ async function saveSubmittedMovie(env, message, user) {
     id: randomId(),
     file_id: fileId,
     type,
-    caption: message.caption || "🎬 فیلم ارسال‌شده توسط کاربر",
+    // Submitter captions are intentionally discarded; accepted movies show only SUPER MAN metadata.
+    caption: "",
+    metadata_only: true,
     user_id: String(user.id),
     added_at: new Date().toISOString(),
     views: 0,
@@ -1897,7 +1933,7 @@ async function showUserProfileForAdmin(env, callback, targetId, page = 0) {
     userControls.push([{
       text: user.blocked
         ? (language === "fa" ? "🟢 رفع مسدودی کاربر" : "🟢 Unblock User")
-        : (language === "fa" ? "🚫 مسدود کردن کاربر" : "🚫 Block User"),
+        : (language === "fa" ? "🚫 اخراج از ربات" : "🚫 Block from bot"),
       callback_data: `adminuser:toggle_block:${user.id}:${page}`
     }]);
   }
@@ -1998,11 +2034,13 @@ async function showAdminPanel(env, chatId, user) {
     [{ text: tr(user, "announcementButton"), callback_data: "admin:announcement" }],
     [{ text: tr(user, "adminRequestsButton"), callback_data: "admin:requests" }],
     [{ text: tr(user, "adminManageAdminsButton"), callback_data: "admin:manage_admins" }],
+    [{ text: "✏️ ویرایش راهنما", callback_data: "admin:edit_help" }],
     [{ text: tr(user, "adminGroupCommandsButton"), callback_data: "admin:group_commands" }],
     [{ text: tr(user, "adminStickersButton"), callback_data: "admin:stickers" }]
   ] : [
     [{ text: tr(user, "adminPendingButton"), callback_data: "admin:pending" }],
-    [{ text: tr(user, "adminMovieRequestsButton"), callback_data: "admin:movie_requests" }]
+    [{ text: tr(user, "adminMovieRequestsButton"), callback_data: "admin:movie_requests" }],
+    [{ text: "✏️ ویرایش راهنما", callback_data: "admin:edit_help" }]
   ];
   buttons.push([{ text: tr(user, "backButton"), callback_data: "menu:open" }]);
   await telegram(env, "sendMessage", { chat_id: chatId, text: textForPanel, reply_markup: { inline_keyboard: buttons } });
@@ -2416,21 +2454,116 @@ async function handleAdCallback(env, callback, ctx) {
    Owner-only admin management
 ========================================================= */
 
+async function findUserByUsername(env, username) {
+  const normalized = String(username || "").replace(/^@/, "").toLowerCase();
+  if (!normalized) return null;
+  const users = await getAllUsers(env);
+  return users.find(user => String(user.username || "").replace(/^@/, "").toLowerCase() === normalized) || null;
+}
+
+async function registerApprovedAdmin(env, targetId, addedBy) {
+  const id = String(targetId);
+  if (!/^\d{5,15}$/.test(id) || !Number.isSafeInteger(Number(id)) || Number(id) <= 0) {
+    return { ok: false, message: "❌ شناسهٔ عددی معتبر نیست." };
+  }
+  if (isMainAdmin(env, id)) return { ok: false, message: "ℹ️ این حساب از قبل مدیر اصلی است." };
+  const admins = await approvedAdmins(env);
+  if (admins.includes(id)) return { ok: false, message: "ℹ️ این کاربر از قبل مدیر است." };
+  admins.push(id);
+  await putJSON(env, "admin:approved", admins);
+
+  const storedUser = await getJSON(env, `user:${id}`, null);
+  if (storedUser) {
+    storedUser.blocked = false;
+    storedUser.admin_added_at = now();
+    storedUser.admin_added_by = String(addedBy);
+    await saveUser(env, storedUser);
+    await telegram(env, "sendMessage", {
+      chat_id: id,
+      text: "✅ دسترسی مدیر ربات SUPER MAN برای شما فعال شد. برای ورود به پنل، /start را بفرستید."
+    }).catch(() => {});
+  }
+  await logAction(env, addedBy, "admin_added_by_id", { target: id });
+  return { ok: true, message: `✅ مدیر اضافه شد.\n🆔 ${id}` };
+}
+
+async function addAdminFromInput(env, rawInput, addedBy) {
+  const input = String(rawInput || "").trim();
+  if (/^\d+$/.test(input)) return await registerApprovedAdmin(env, input, addedBy);
+
+  const username = input.replace(/^@/, "");
+  if (!/^[A-Za-z0-9_]{5,32}$/.test(username)) {
+    return { ok: false, message: "❌ ورودی معتبر نیست. شناسهٔ عددی یا @username بفرستید." };
+  }
+
+  const knownUser = await findUserByUsername(env, username);
+  if (knownUser) {
+    const result = await registerApprovedAdmin(env, knownUser.id, addedBy);
+    if (result.ok) result.message += `\n🔖 @${username}`;
+    return result;
+  }
+
+  const pending = await getJSON(env, "admin:pending_usernames", []);
+  const pendingLifetime = 24 * 60 * 60 * 1000;
+  const list = (Array.isArray(pending) ? pending : []).filter(item => now() - Number(item.created_at || 0) <= pendingLifetime);
+  if (list.some(item => String(item.username || "").toLowerCase() === username.toLowerCase())) {
+    return { ok: true, message: `⌛ @${username} از قبل ثبت شده است. وقتی این حساب به ربات پیام بدهد، دسترسی مدیر فعال می‌شود.` };
+  }
+  list.push({ username, added_by: String(addedBy), created_at: now() });
+  await putJSON(env, "admin:pending_usernames", list);
+  await logAction(env, addedBy, "admin_username_pending", { username });
+  return {
+    ok: true,
+    message: `⌛ درخواست @${username} تا ۲۴ ساعت ذخیره شد.\nاین نام کاربری هنوز در کاربران شناخته‌شدهٔ ربات نیست؛ با اولین پیام این حساب به ربات، شناسه‌اش شناسایی و دسترسی مدیر فعال می‌شود.`
+  };
+}
+
 async function showAdminManagement(env, chatId) {
   const owner = await getUser(env, chatId);
   const admins = (await approvedAdmins(env)).filter(id => !isMainAdmin(env, id));
-  if (!admins.length) {
-    await telegram(env, "sendMessage", { chat_id: chatId, text: tr(owner, "adminAdminsEmpty"), reply_markup: { inline_keyboard: [[{ text: tr(owner, "backButton"), callback_data: "admin:panel" }]] } });
-    return;
+  const pending = await getJSON(env, "admin:pending_usernames", []);
+  const pendingLifetime = 24 * 60 * 60 * 1000;
+  const pendingList = (Array.isArray(pending) ? pending : []).filter(item => now() - Number(item.created_at || 0) <= pendingLifetime);
+  if (pendingList.length !== (Array.isArray(pending) ? pending.length : 0)) {
+    await putJSON(env, "admin:pending_usernames", pendingList);
   }
-  const rows = [];
+  const rows = [[{ text: "➕ افزودن مدیر با ID یا Username", callback_data: "admin:add_admin" }]];
+
   for (const id of admins) {
-    const user = await getUser(env, id);
+    const user = await getJSON(env, `user:${id}`, null) || { id };
     const label = user.username ? `@${user.username}` : (user.first_name || id);
-    rows.push([{ text: `🗑 ${String(label).slice(0, 40)} (${id})`, callback_data: `admin:remove_admin:${id}` }]);
+    rows.push([{ text: `🗑 حذف دسترسی ${String(label).slice(0, 28)} (${id})`, callback_data: `admin:remove_admin:${id}` }]);
+  }
+  for (const item of pendingList) {
+    const username = String(item.username || "").replace(/^@/, "");
+    if (!username) continue;
+    rows.push([{ text: `⌛ لغو درخواست @${username}`, callback_data: `admin:cancel_pending_username:${username}` }]);
   }
   rows.push([{ text: tr(owner, "backButton"), callback_data: "admin:panel" }]);
-  await telegram(env, "sendMessage", { chat_id: chatId, text: tr(owner, "adminAdminsTitle"), reply_markup: { inline_keyboard: rows } });
+
+  const description = `👑 مدیریت ادمین‌ها\n\nمدیران فعال: ${admins.length}\nنام‌های کاربری در انتظار شناسایی: ${pendingList.length}\n\nمی‌توانید شناسهٔ عددی یا نام کاربری وارد کنید. برای حسابی که هنوز به ربات پیام نداده، فعال‌سازی پس از اولین پیام انجام می‌شود.`;
+  await telegram(env, "sendMessage", { chat_id: chatId, text: description, reply_markup: { inline_keyboard: rows } });
+}
+
+async function startAdminAddPrompt(env, chatId, userId) {
+  await env.BOT_DATA.put(`state:${userId}`, "admin_add_user", { expirationTtl: 600 });
+  await telegram(env, "sendMessage", {
+    chat_id: chatId,
+    text: "➕ شناسهٔ عددی یا نام کاربری فرد را بفرستید.\nنمونه: 123456789 یا @username\nاگر نام کاربری در کاربران ربات شناخته نشده باشد، تا ۲۴ ساعت منتظر اولین پیام آن حساب می‌مانیم.\nبرای افزودن اکانت ربات، ID عددی آن را وارد کنید؛ ارتباط خصوصی ربات‌به‌ربات نیازمند فعال‌بودن Bot-to-Bot Communication در هر دو ربات است.\nبرای لغو /cancel را بفرستید."
+  });
+}
+
+async function cancelPendingAdminUsername(env, callback, username) {
+  if (!isMainAdmin(env, callback.from.id)) {
+    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "⛔", show_alert: true });
+    return;
+  }
+  const pending = await getJSON(env, "admin:pending_usernames", []);
+  const list = Array.isArray(pending) ? pending : [];
+  const next = list.filter(item => String(item.username || "").toLowerCase() !== String(username || "").toLowerCase());
+  await putJSON(env, "admin:pending_usernames", next);
+  await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: next.length === list.length ? "نام کاربری پیدا نشد." : "✅ لغو شد." });
+  await showAdminManagement(env, callback.message.chat.id);
 }
 
 async function removeApprovedAdmin(env, callback, targetId) {
@@ -2512,7 +2645,8 @@ To set a sticker, send /setsticker followed by a section key, then send the stic
 
 async function sendHelpGuide(env, chatId, user = null) {
   await sendSectionSticker(env, chatId, "help");
-  await telegram(env, "sendMessage", { chat_id: chatId, text: HELP_GUIDE_EN });
+  const guide = await env.BOT_DATA.get("help:guide") || HELP_GUIDE_EN;
+  await sendLongTelegramMessage(env, chatId, guide);
 }
 
 async function installGroupMenu(env, chatId) {
@@ -2856,6 +2990,16 @@ async function handleReplyMenuButton(env, message, user, ctx) {
       text: tr(user, "otherFeaturesTitle"),
       reply_markup: otherFeaturesMenu(language, admin)
     });
+    await telegram(env, "sendMessage", {
+      chat_id: chatId,
+      text: "📺 ربات همراه برای مشاهده فیلم‌ها",
+      reply_markup: {
+        inline_keyboard: [[{
+          text: "📺 ورود به @SuperMnaviewbot",
+          url: `https://t.me/${VIEW_BOT_USERNAME}?start=from_superman`
+        }]]
+      }
+    });
     return true;
   }
 
@@ -2992,6 +3136,58 @@ async function handleMessage(env, message, ctx) {
       return;
     }
     await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "لطفاً یک استیکر ارسال کنید یا برای لغو /cancel را بفرستید." });
+    return;
+  }
+
+  if (activeState === "admin_add_user") {
+    if (!isMainAdmin(env, user.id)) {
+      await deleteKey(env, `state:${user.id}`);
+      await telegram(env, "sendMessage", { chat_id: message.chat.id, text: tr(user, "denied") });
+      return;
+    }
+    const value = String(message.text || "").trim();
+    if (value === "/cancel") {
+      await deleteKey(env, `state:${user.id}`);
+      await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "✅ افزودن مدیر لغو شد." });
+      return;
+    }
+    if (!value) {
+      await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "❌ لطفاً ID عددی یا @username بفرستید." });
+      return;
+    }
+    await deleteKey(env, `state:${user.id}`);
+    const result = await addAdminFromInput(env, value, user.id);
+    await telegram(env, "sendMessage", { chat_id: message.chat.id, text: result.message });
+    await showAdminManagement(env, message.chat.id);
+    return;
+  }
+
+  if (activeState === "admin_help_edit") {
+    if (!(await isAnyAdmin(env, user.id))) {
+      await deleteKey(env, `state:${user.id}`);
+      await telegram(env, "sendMessage", { chat_id: message.chat.id, text: tr(user, "denied") });
+      return;
+    }
+    const guideText = String(message.text || "").trim();
+    if (guideText === "/cancel") {
+      await deleteKey(env, `state:${user.id}`);
+      await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "✅ ویرایش راهنما لغو شد." });
+      return;
+    }
+    if (guideText === "/reset") {
+      await deleteKey(env, "help:guide");
+      await deleteKey(env, `state:${user.id}`);
+      await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "✅ راهنما به متن پیش‌فرض انگلیسی برگشت." });
+      return;
+    }
+    if (!guideText || guideText.length > 3900) {
+      await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "❌ متن راهنما باید بین ۱ تا ۳۹۰۰ نویسه باشد. برای لغو /cancel و برای بازگرداندن متن پیش‌فرض /reset را بفرستید." });
+      return;
+    }
+    await env.BOT_DATA.put("help:guide", guideText);
+    await deleteKey(env, `state:${user.id}`);
+    await logAction(env, user.id, "help_guide_edited", { length: guideText.length });
+    await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "✅ متن راهنمای ربات ذخیره و به‌روزرسانی شد." });
     return;
   }
 
@@ -3214,7 +3410,7 @@ async function handleAdminCallback(env, callback, ctx) {
   }
   const data = callback.data;
   const chatId = callback.message.chat.id;
-  const limitedAdminActions = new Set(["admin:panel", "admin:back", "admin:pending", "admin:movie_requests"]);
+  const limitedAdminActions = new Set(["admin:panel", "admin:back", "admin:pending", "admin:movie_requests", "admin:edit_help"]);
   if (!isMainAdmin(env, userId) && !limitedAdminActions.has(data)) {
     await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "⛔ This action is reserved for main admins.", show_alert: true });
     return;
@@ -3224,6 +3420,17 @@ async function handleAdminCallback(env, callback, ctx) {
     const user = await ensureUser(env, callback.from);
     await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
     await showAdminPanel(env, chatId, user);
+    return;
+  }
+
+  if (data === "admin:edit_help") {
+    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
+    await env.BOT_DATA.put(`state:${userId}`, "admin_help_edit", { expirationTtl: 1800 });
+    const currentGuide = await env.BOT_DATA.get("help:guide") || HELP_GUIDE_EN;
+    await telegram(env, "sendMessage", {
+      chat_id: chatId,
+      text: `✏️ متن کامل راهنما را در یک پیام بفرستید.\nحداکثر ۳۹۰۰ نویسه.\n/cancel برای لغو\n/reset برای بازگشت به راهنمای پیش‌فرض\n\nراهنمای فعلی:\n\n${currentGuide.slice(0, 2500)}`
+    });
     return;
   }
 
@@ -3276,6 +3483,16 @@ async function handleAdminCallback(env, callback, ctx) {
     return;
   }
 
+  if (data === "admin:add_admin") {
+    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
+    if (!isMainAdmin(env, userId)) {
+      await telegram(env, "sendMessage", { chat_id: chatId, text: tr(await ensureUser(env, callback.from), "adminOwnerOnly") });
+      return;
+    }
+    await startAdminAddPrompt(env, chatId, userId);
+    return;
+  }
+
   if (data === "admin:manage_admins") {
     await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
     if (!isMainAdmin(env, userId)) {
@@ -3283,6 +3500,12 @@ async function handleAdminCallback(env, callback, ctx) {
       return;
     }
     await showAdminManagement(env, chatId);
+    return;
+  }
+
+  if (data.startsWith("admin:cancel_pending_username:")) {
+    const username = data.slice("admin:cancel_pending_username:".length);
+    await cancelPendingAdminUsername(env, callback, username);
     return;
   }
 
@@ -3461,6 +3684,12 @@ async function handleAdminCallback(env, callback, ctx) {
     target.blocked_by = target.blocked ? userId : null;
     await saveUser(env, target);
     await logAction(env, userId, target.blocked ? "user_blocked" : "user_unblocked", { target: targetId });
+    await telegram(env, "sendMessage", {
+      chat_id: targetId,
+      text: target.blocked
+        ? "🚫 دسترسی شما به ربات SUPER MAN توسط مدیر اصلی مسدود شد."
+        : "✅ دسترسی شما به ربات SUPER MAN دوباره فعال شد."
+    }).catch(() => {});
     await showUserProfileForAdmin(env, callback, targetId, page);
     return;
   }
