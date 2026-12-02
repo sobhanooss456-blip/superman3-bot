@@ -1,5 +1,6 @@
 const MOVIE_COOLDOWN = 0;
-const AUTO_DELETE_TIME = 20_000;
+const AUTO_DELETE_TIME = 40_000;
+const MOVIE_RECEIVE_LIMIT = 50;
 const MOVIE_PAGE_SIZE = 15;
 const USER_PAGE_SIZE = 15;
 const HISTORY_TTL = 24 * 60 * 60 * 1000;
@@ -765,6 +766,229 @@ for (const [code, translations] of Object.entries(MOVIE_CATEGORY_TEXT)) {
   Object.assign(TEXT[code], translations);
 }
 
+// Automatic deletion and the 50-movie review gate, localized for all 24 languages.
+const ACCESS_LIMIT_TEXT = {
+  fa: {
+    deleteNotice: "⏱ این فیلم پس از ۴۰ ثانیه به‌صورت خودکار حذف می‌شود.",
+    deleted: "🛡️ به‌دلیل محدودیت‌ها و اختلالات گسترده تلگرام، این فیلم از گفت‌وگو حذف شد.\n\n📌 برای نگه‌داشتن فیلم، دفعه بعد پیش از حذف خودکار، آن را به «پیام‌های ذخیره‌شده» بفرستید یا با دوستانتان به اشتراک بگذارید.",
+    movieLimitReached: "🎬 شما ۵۰ فیلم دریافت کرده‌اید و به سقف دریافت رسیده‌اید.\n\n🔓 برای برداشته‌شدن محدودیت، یک ویدیو برای ربات بفرستید. دسترسی شما پس از بررسی و تأیید ادمین دوباره فعال می‌شود.",
+    limitWaitingApproval: "⏳ ویدیوی ارسالی شما هنوز توسط ادمین تأیید نشده است. پس از تأیید، امکان دریافت فیلم دوباره فعال می‌شود. لطفاً تا اعلام نتیجه منتظر بمانید.",
+    limitVideoSubmitted: "✅ ویدیوی شما دریافت شد و در صف بررسی ادمین قرار گرفت. محدودیت دریافت فیلم فقط پس از تأیید ادمین برداشته می‌شود.",
+    limitUnlocked: "🎉 ویدیوی شما تأیید شد و محدودیت ۵۰ فیلم از حساب شما برداشته شد. اکنون می‌توانید دوباره فیلم دریافت کنید.",
+    limitVideoRejected: "❌ ویدیوی شما تأیید نشد؛ بنابراین محدودیت دریافت فیلم همچنان فعال است. می‌توانید ویدیوی دیگری برای بررسی ارسال کنید."
+  },
+  en: {
+    deleteNotice: "⏱ This movie will be automatically deleted after 40 seconds.",
+    deleted: "🛡️ Due to Telegram's widespread restrictions and disruptions, this movie has been removed from the chat.\n\n📌 To keep it next time, save it to Saved Messages or share it with your friends before it is automatically deleted.",
+    movieLimitReached: "🎬 You have received 50 movies and reached the download limit.\n\n🔓 To remove the limit, send the bot a video. Your access will be restored after an admin reviews and approves it.",
+    limitWaitingApproval: "⏳ Your submitted video has not been approved by an admin yet. Movie access will be restored once it is approved. Please wait for the review result.",
+    limitVideoSubmitted: "✅ Your video has been received and added to the admin review queue. The movie limit will only be removed after an admin approves it.",
+    limitUnlocked: "🎉 Your video has been approved and the 50-movie limit has been removed from your account. You can receive movies again.",
+    limitVideoRejected: "❌ Your video was not approved, so the movie limit is still active. You may submit another video for review."
+  },
+  es: {
+    deleteNotice: "⏱ Esta película se eliminará automáticamente después de 40 segundos.",
+    deleted: "🛡️ Debido a las restricciones e interrupciones generalizadas de Telegram, esta película se ha eliminado del chat.\n\n📌 Para conservarla la próxima vez, guárdala en Mensajes guardados o compártela con tus amigos antes de que se elimine automáticamente.",
+    movieLimitReached: "🎬 Has recibido 50 películas y has alcanzado el límite.\n\n🔓 Para quitarlo, envía un vídeo al bot. Tu acceso se restablecerá cuando un administrador lo revise y lo apruebe.",
+    limitWaitingApproval: "⏳ Tu vídeo todavía no ha sido aprobado por un administrador. Podrás recibir películas de nuevo cuando se apruebe. Espera el resultado de la revisión.",
+    limitVideoSubmitted: "✅ Hemos recibido tu vídeo y está en la cola de revisión del administrador. El límite solo se quitará cuando lo apruebe un administrador.",
+    limitUnlocked: "🎉 Tu vídeo ha sido aprobado y se ha eliminado el límite de 50 películas de tu cuenta. Ya puedes volver a recibir películas.",
+    limitVideoRejected: "❌ Tu vídeo no ha sido aprobado, por lo que el límite sigue activo. Puedes enviar otro vídeo para que lo revisen."
+  },
+  tr: {
+    deleteNotice: "⏱ Bu film 40 saniye sonra otomatik olarak silinecek.",
+    deleted: "🛡️ Telegram'daki yaygın kısıtlamalar ve bağlantı sorunları nedeniyle bu film sohbetten kaldırıldı.\n\n📌 Filmi saklamak için bir dahaki sefere otomatik silinmeden önce Kayıtlı Mesajlar'a kaydedin veya arkadaşlarınızla paylaşın.",
+    movieLimitReached: "🎬 50 film aldınız ve film alma sınırına ulaştınız.\n\n🔓 Sınırı kaldırmak için bota bir video gönderin. Erişiminiz yalnızca yönetici inceleyip onayladıktan sonra yeniden açılır.",
+    limitWaitingApproval: "⏳ Gönderdiğiniz video henüz yönetici tarafından onaylanmadı. Onaylandıktan sonra yeniden film alabilirsiniz. Lütfen inceleme sonucunu bekleyin.",
+    limitVideoSubmitted: "✅ Videonuz alındı ve yönetici incelemesine gönderildi. Film alma sınırı yalnızca yönetici onayından sonra kaldırılır.",
+    limitUnlocked: "🎉 Videonuz onaylandı ve hesabınızdaki 50 film sınırı kaldırıldı. Artık yeniden film alabilirsiniz.",
+    limitVideoRejected: "❌ Videonuz onaylanmadı; bu nedenle film alma sınırı devam ediyor. İnceleme için başka bir video gönderebilirsiniz."
+  },
+  ar: {
+    deleteNotice: "⏱ سيتم حذف هذا الفيلم تلقائياً بعد 40 ثانية.",
+    deleted: "🛡️ بسبب القيود والاضطرابات الواسعة في تيليجرام، تمت إزالة هذا الفيلم من المحادثة.\n\n📌 للاحتفاظ به في المرة القادمة، احفظه في «الرسائل المحفوظة» أو شاركه مع أصدقائك قبل حذفه تلقائياً.",
+    movieLimitReached: "🎬 لقد استلمت 50 فيلماً ووصلت إلى الحد المسموح.\n\n🔓 لإزالة هذا الحد، أرسل مقطع فيديو إلى البوت. ستُعاد صلاحية استلام الأفلام بعد مراجعة المشرف وموافقته.",
+    limitWaitingApproval: "⏳ لم يوافق المشرف على الفيديو الذي أرسلته بعد. ستتمكن من استلام الأفلام مجدداً بعد الموافقة. يرجى انتظار نتيجة المراجعة.",
+    limitVideoSubmitted: "✅ تم استلام الفيديو وإضافته إلى قائمة مراجعة المشرف. لن يُرفع حد الأفلام إلا بعد موافقة المشرف.",
+    limitUnlocked: "🎉 تمت الموافقة على الفيديو وإزالة حد 50 فيلماً من حسابك. يمكنك الآن استلام الأفلام مجدداً.",
+    limitVideoRejected: "❌ لم تتم الموافقة على الفيديو، لذلك لا يزال حد استلام الأفلام فعالاً. يمكنك إرسال فيديو آخر للمراجعة."
+  },
+  ru: {
+    deleteNotice: "⏱ Этот фильм будет автоматически удалён через 40 секунд.",
+    deleted: "🛡️ Из-за масштабных ограничений и сбоев в Telegram этот фильм удалён из чата.\n\n📌 Чтобы сохранить его в следующий раз, заранее отправьте его в «Избранное» или поделитесь им с друзьями до автоматического удаления.",
+    movieLimitReached: "🎬 Вы получили 50 фильмов и достигли лимита.\n\n🔓 Чтобы снять ограничение, отправьте боту видео. Доступ к фильмам восстановится после проверки и одобрения администратором.",
+    limitWaitingApproval: "⏳ Администратор ещё не одобрил отправленное вами видео. Получать фильмы снова можно будет после одобрения. Пожалуйста, дождитесь результата проверки.",
+    limitVideoSubmitted: "✅ Видео получено и отправлено в очередь на проверку администратору. Лимит будет снят только после одобрения.",
+    limitUnlocked: "🎉 Ваше видео одобрено, и лимит в 50 фильмов снят. Теперь вы снова можете получать фильмы.",
+    limitVideoRejected: "❌ Видео не одобрено, поэтому ограничение на получение фильмов остаётся. Вы можете отправить другое видео на проверку."
+  },
+  fr: {
+    deleteNotice: "⏱ Ce film sera automatiquement supprimé au bout de 40 secondes.",
+    deleted: "🛡️ En raison des restrictions et perturbations généralisées de Telegram, ce film a été supprimé de la conversation.\n\n📌 Pour le conserver la prochaine fois, enregistrez-le dans vos Messages enregistrés ou partagez-le avec vos amis avant sa suppression automatique.",
+    movieLimitReached: "🎬 Vous avez reçu 50 films et atteint la limite.\n\n🔓 Pour la supprimer, envoyez une vidéo au bot. Votre accès sera rétabli après vérification et approbation par un administrateur.",
+    limitWaitingApproval: "⏳ Votre vidéo n'a pas encore été approuvée par un administrateur. Vous pourrez recevoir à nouveau des films après son approbation. Veuillez attendre le résultat de la vérification.",
+    limitVideoSubmitted: "✅ Votre vidéo a été reçue et ajoutée à la file d'attente de vérification. La limite ne sera levée qu'après l'approbation d'un administrateur.",
+    limitUnlocked: "🎉 Votre vidéo a été approuvée et la limite de 50 films a été supprimée de votre compte. Vous pouvez à nouveau recevoir des films.",
+    limitVideoRejected: "❌ Votre vidéo n'a pas été approuvée ; la limite reste donc active. Vous pouvez envoyer une autre vidéo pour examen."
+  },
+  de: {
+    deleteNotice: "⏱ Dieser Film wird nach 40 Sekunden automatisch gelöscht.",
+    deleted: "🛡️ Aufgrund der weitreichenden Einschränkungen und Störungen bei Telegram wurde dieser Film aus dem Chat entfernt.\n\n📌 Um ihn beim nächsten Mal zu behalten, speichere ihn vor der automatischen Löschung in „Gespeicherte Nachrichten“ oder teile ihn mit Freunden.",
+    movieLimitReached: "🎬 Du hast 50 Filme erhalten und das Empfangslimit erreicht.\n\n🔓 Um die Begrenzung aufzuheben, sende dem Bot ein Video. Dein Zugriff wird wieder freigeschaltet, sobald ein Administrator es geprüft und genehmigt hat.",
+    limitWaitingApproval: "⏳ Dein eingesendetes Video wurde noch nicht von einem Administrator genehmigt. Erst nach der Genehmigung kannst du wieder Filme erhalten. Bitte warte auf das Prüfergebnis.",
+    limitVideoSubmitted: "✅ Dein Video ist eingegangen und wartet auf die Prüfung durch einen Administrator. Das Limit wird erst nach der Genehmigung aufgehoben.",
+    limitUnlocked: "🎉 Dein Video wurde genehmigt und das Limit von 50 Filmen für dein Konto aufgehoben. Du kannst wieder Filme erhalten.",
+    limitVideoRejected: "❌ Dein Video wurde nicht genehmigt; das Empfangslimit bleibt aktiv. Du kannst ein anderes Video zur Prüfung senden."
+  },
+  nl: {
+    deleteNotice: "⏱ Deze film wordt na 40 seconden automatisch verwijderd.",
+    deleted: "🛡️ Door de uitgebreide beperkingen en storingen bij Telegram is deze film uit de chat verwijderd.\n\n📌 Bewaar de film de volgende keer vóór de automatische verwijdering in Opgeslagen berichten of deel hem met je vrienden.",
+    movieLimitReached: "🎬 Je hebt 50 films ontvangen en de limiet bereikt.\n\n🔓 Stuur de bot een video om de limiet te laten opheffen. Je toegang wordt hersteld zodra een beheerder de video heeft beoordeeld en goedgekeurd.",
+    limitWaitingApproval: "⏳ Je ingezonden video is nog niet door een beheerder goedgekeurd. Je kunt pas weer films ontvangen nadat deze is goedgekeurd. Wacht op de uitslag.",
+    limitVideoSubmitted: "✅ Je video is ontvangen en staat in de wachtrij voor beoordeling. De filmlimiet wordt pas opgeheven na goedkeuring door een beheerder.",
+    limitUnlocked: "🎉 Je video is goedgekeurd en de limiet van 50 films is van je account verwijderd. Je kunt weer films ontvangen.",
+    limitVideoRejected: "❌ Je video is niet goedgekeurd, dus de filmlimiet blijft actief. Je kunt een andere video ter beoordeling insturen."
+  },
+  zh: {
+    deleteNotice: "⏱ 这部影片将在 40 秒后自动删除。",
+    deleted: "🛡️ 由于 Telegram 普遍存在限制和连接问题，这部影片已从聊天中删除。\n\n📌 下次如需保留，请在自动删除前将影片保存到“已保存消息”或转发给朋友。",
+    movieLimitReached: "🎬 你已接收 50 部影片，达到接收上限。\n\n🔓 如需解除限制，请向机器人发送一个视频。管理员审核并批准后，你的接收权限才会恢复。",
+    limitWaitingApproval: "⏳ 你提交的视频尚未获得管理员批准。批准后即可继续接收影片，请等待审核结果。",
+    limitVideoSubmitted: "✅ 已收到你的视频，并已提交管理员审核。只有管理员批准后，影片接收限制才会解除。",
+    limitUnlocked: "🎉 你提交的视频已获批准，账户的 50 部影片接收限制已解除。现在可以继续接收影片了。",
+    limitVideoRejected: "❌ 你的视频未获批准，因此接收限制仍然有效。你可以重新提交其他视频供审核。"
+  },
+  ko: {
+    deleteNotice: "⏱ 이 영화는 40초 후 자동으로 삭제됩니다.",
+    deleted: "🛡️ 텔레그램의 광범위한 제한 및 연결 문제로 인해 이 영화가 대화에서 삭제되었습니다.\n\n📌 다음에는 자동 삭제 전에 저장된 메시지에 보관하거나 친구에게 공유해 주세요.",
+    movieLimitReached: "🎬 영화 50편을 받아 수신 한도에 도달했습니다.\n\n🔓 제한을 해제하려면 봇에 동영상을 보내세요. 관리자가 검토하고 승인한 후에 수신 권한이 복구됩니다.",
+    limitWaitingApproval: "⏳ 제출한 동영상은 아직 관리자의 승인을 받지 못했습니다. 승인된 후에 영화를 다시 받을 수 있습니다. 검토 결과를 기다려 주세요.",
+    limitVideoSubmitted: "✅ 동영상을 받았으며 관리자 검토 대기열에 등록했습니다. 관리자가 승인해야만 영화 수신 제한이 해제됩니다.",
+    limitUnlocked: "🎉 동영상이 승인되어 계정의 영화 50편 제한이 해제되었습니다. 이제 영화를 다시 받을 수 있습니다.",
+    limitVideoRejected: "❌ 동영상이 승인되지 않아 수신 제한이 계속 적용됩니다. 검토를 위해 다른 동영상을 보낼 수 있습니다."
+  },
+  ja: {
+    deleteNotice: "⏱ この映画は40秒後に自動的に削除されます。",
+    deleted: "🛡️ Telegramの広範な制限や接続障害のため、この映画はチャットから削除されました。\n\n📌 次回は自動削除される前に「保存したメッセージ」に保存するか、友だちに共有してください。",
+    movieLimitReached: "🎬 映画を50本受け取り、受信上限に達しました。\n\n🔓 制限を解除するには、ボットに動画を送信してください。管理者が確認して承認すると、再び映画を受け取れるようになります。",
+    limitWaitingApproval: "⏳ 送信した動画はまだ管理者に承認されていません。承認後に映画を再び受け取れます。審査結果をお待ちください。",
+    limitVideoSubmitted: "✅ 動画を受け取り、管理者の審査待ちに追加しました。映画の受信制限は管理者の承認後にのみ解除されます。",
+    limitUnlocked: "🎉 動画が承認され、アカウントの映画50本の制限が解除されました。再び映画を受け取れます。",
+    limitVideoRejected: "❌ 動画は承認されなかったため、受信制限は有効なままです。別の動画を審査に送ることができます。"
+  },
+  hi: {
+    deleteNotice: "⏱ यह फ़िल्म 40 सेकंड बाद अपने-आप मिटा दी जाएगी।",
+    deleted: "🛡️ Telegram पर व्यापक पाबंदियों और कनेक्शन संबंधी समस्याओं के कारण यह फ़िल्म चैट से हटा दी गई है।\n\n📌 अगली बार इसे सुरक्षित रखने के लिए अपने-आप हटाए जाने से पहले इसे Saved Messages में सेव करें या दोस्तों के साथ साझा करें।",
+    movieLimitReached: "🎬 आपने 50 फ़िल्में प्राप्त कर ली हैं और सीमा पूरी हो गई है।\n\n🔓 सीमा हटाने के लिए बॉट को एक वीडियो भेजें। एडमिन की जाँच और मंज़ूरी के बाद ही आपकी पहुँच बहाल होगी।",
+    limitWaitingApproval: "⏳ आपके भेजे गए वीडियो को एडमिन ने अभी मंज़ूरी नहीं दी है। मंज़ूरी मिलने के बाद आप फिर से फ़िल्में प्राप्त कर सकेंगे। कृपया समीक्षा के परिणाम की प्रतीक्षा करें।",
+    limitVideoSubmitted: "✅ आपका वीडियो मिल गया है और एडमिन की समीक्षा के लिए भेज दिया गया है। फ़िल्मों की सीमा केवल एडमिन की मंज़ूरी के बाद हटेगी।",
+    limitUnlocked: "🎉 आपका वीडियो मंज़ूर हो गया है और आपके खाते से 50 फ़िल्मों की सीमा हटा दी गई है। अब आप फिर से फ़िल्में प्राप्त कर सकते हैं।",
+    limitVideoRejected: "❌ आपका वीडियो मंज़ूर नहीं हुआ, इसलिए फ़िल्म प्राप्त करने की सीमा अभी भी लागू है। आप समीक्षा के लिए दूसरा वीडियो भेज सकते हैं।"
+  },
+  ur: {
+    deleteNotice: "⏱ یہ فلم ۴۰ سیکنڈ بعد خودکار طور پر حذف ہو جائے گی۔",
+    deleted: "🛡️ ٹیلیگرام کی وسیع پابندیوں اور رابطے کی خرابیوں کے باعث یہ فلم چیٹ سے حذف کر دی گئی ہے۔\n\n📌 اگلی بار اسے محفوظ رکھنے کے لیے خودکار حذف ہونے سے پہلے اسے Saved Messages میں محفوظ کریں یا دوستوں کے ساتھ شیئر کریں۔",
+    movieLimitReached: "🎬 آپ ۵۰ فلمیں وصول کر چکے ہیں اور حد پوری ہو گئی ہے۔\n\n🔓 پابندی ہٹانے کے لیے بوٹ کو ایک ویڈیو بھیجیں۔ ایڈمن کے جائزے اور منظوری کے بعد ہی آپ کی رسائی بحال ہوگی۔",
+    limitWaitingApproval: "⏳ آپ کی بھیجی ہوئی ویڈیو کو ایڈمن نے ابھی منظور نہیں کیا۔ منظوری کے بعد آپ دوبارہ فلمیں وصول کر سکیں گے۔ براہِ کرم جائزے کے نتیجے کا انتظار کریں۔",
+    limitVideoSubmitted: "✅ آپ کی ویڈیو موصول ہو گئی ہے اور ایڈمن کے جائزے کے لیے بھیج دی گئی ہے۔ فلموں کی حد صرف ایڈمن کی منظوری کے بعد ختم ہوگی۔",
+    limitUnlocked: "🎉 آپ کی ویڈیو منظور ہو گئی ہے اور آپ کے اکاؤنٹ سے ۵۰ فلموں کی حد ہٹا دی گئی ہے۔ اب آپ دوبارہ فلمیں وصول کر سکتے ہیں۔",
+    limitVideoRejected: "❌ آپ کی ویڈیو منظور نہیں ہوئی، اس لیے فلموں کی حد برقرار ہے۔ آپ جائزے کے لیے دوسری ویڈیو بھیج سکتے ہیں۔"
+  },
+  id: {
+    deleteNotice: "⏱ Film ini akan dihapus secara otomatis setelah 40 detik.",
+    deleted: "🛡️ Karena pembatasan dan gangguan Telegram yang meluas, film ini telah dihapus dari percakapan.\n\n📌 Agar tetap menyimpannya lain kali, simpan ke Pesan Tersimpan atau bagikan kepada teman sebelum terhapus otomatis.",
+    movieLimitReached: "🎬 Anda telah menerima 50 film dan mencapai batas penerimaan.\n\n🔓 Untuk menghapus batas tersebut, kirim sebuah video ke bot. Akses Anda akan dipulihkan setelah admin meninjau dan menyetujuinya.",
+    limitWaitingApproval: "⏳ Video yang Anda kirim belum disetujui oleh admin. Anda dapat menerima film lagi setelah video disetujui. Harap tunggu hasil peninjauan.",
+    limitVideoSubmitted: "✅ Video Anda telah diterima dan masuk antrean peninjauan admin. Batas film hanya akan dihapus setelah disetujui admin.",
+    limitUnlocked: "🎉 Video Anda telah disetujui dan batas 50 film pada akun Anda telah dihapus. Anda dapat menerima film lagi.",
+    limitVideoRejected: "❌ Video Anda tidak disetujui, sehingga batas penerimaan film tetap aktif. Anda dapat mengirim video lain untuk ditinjau."
+  },
+  pt: {
+    deleteNotice: "⏱ Este filme será apagado automaticamente após 40 segundos.",
+    deleted: "🛡️ Devido às restrições e falhas generalizadas do Telegram, este filme foi removido da conversa.\n\n📌 Para guardá-lo da próxima vez, salve-o em Mensagens Salvas ou compartilhe-o com seus amigos antes da remoção automática.",
+    movieLimitReached: "🎬 Você recebeu 50 filmes e atingiu o limite.\n\n🔓 Para remover o limite, envie um vídeo ao bot. Seu acesso será restabelecido depois que um administrador analisar e aprovar o vídeo.",
+    limitWaitingApproval: "⏳ Seu vídeo ainda não foi aprovado por um administrador. Você poderá receber filmes novamente após a aprovação. Aguarde o resultado da análise.",
+    limitVideoSubmitted: "✅ Seu vídeo foi recebido e entrou na fila de análise dos administradores. O limite só será removido após a aprovação.",
+    limitUnlocked: "🎉 Seu vídeo foi aprovado e o limite de 50 filmes foi removido da sua conta. Você já pode receber filmes novamente.",
+    limitVideoRejected: "❌ Seu vídeo não foi aprovado; por isso, o limite continua ativo. Você pode enviar outro vídeo para análise."
+  },
+  it: {
+    deleteNotice: "⏱ Questo film verrà eliminato automaticamente dopo 40 secondi.",
+    deleted: "🛡️ A causa delle restrizioni e dei disservizi diffusi di Telegram, questo film è stato rimosso dalla chat.\n\n📌 Per conservarlo la prossima volta, salvalo nei Messaggi salvati oppure condividilo con gli amici prima dell'eliminazione automatica.",
+    movieLimitReached: "🎬 Hai ricevuto 50 film e hai raggiunto il limite.\n\n🔓 Per rimuovere il limite, invia un video al bot. L'accesso verrà ripristinato dopo la verifica e l'approvazione di un amministratore.",
+    limitWaitingApproval: "⏳ Il video che hai inviato non è ancora stato approvato da un amministratore. Potrai ricevere di nuovo film dopo l'approvazione. Attendi l'esito della revisione.",
+    limitVideoSubmitted: "✅ Il video è stato ricevuto ed è in attesa della revisione di un amministratore. Il limite sarà rimosso solo dopo l'approvazione.",
+    limitUnlocked: "🎉 Il tuo video è stato approvato e il limite di 50 film è stato rimosso dal tuo account. Ora puoi ricevere di nuovo i film.",
+    limitVideoRejected: "❌ Il video non è stato approvato, quindi il limite resta attivo. Puoi inviare un altro video per la revisione."
+  },
+  sw: {
+    deleteNotice: "⏱ Filamu hii itafutwa kiotomatiki baada ya sekunde 40.",
+    deleted: "🛡️ Kwa sababu ya vizuizi na hitilafu zilizoenea kwenye Telegram, filamu hii imeondolewa kwenye mazungumzo.\n\n📌 Ili kuihifadhi wakati mwingine, itume kwenye Ujumbe Uliohifadhiwa au ishiriki na marafiki kabla haijafutwa kiotomatiki.",
+    movieLimitReached: "🎬 Umepokea filamu 50 na umefikia kikomo cha kupokea filamu.\n\n🔓 Ili kuondoa kikomo, tuma video kwa roboti. Ufikiaji wako utarejeshwa baada ya msimamizi kuikagua na kuidhinisha.",
+    limitWaitingApproval: "⏳ Video uliyotuma bado haijaidhinishwa na msimamizi. Utaweza kupokea filamu tena baada ya kuidhinishwa. Tafadhali subiri matokeo ya ukaguzi.",
+    limitVideoSubmitted: "✅ Video yako imepokelewa na kuwekwa kwenye foleni ya ukaguzi wa msimamizi. Kikomo kitaondolewa tu baada ya kuidhinishwa.",
+    limitUnlocked: "🎉 Video yako imeidhinishwa na kikomo cha filamu 50 kimeondolewa kwenye akaunti yako. Sasa unaweza kupokea filamu tena.",
+    limitVideoRejected: "❌ Video yako haijaidhinishwa, kwa hiyo kikomo bado kinaendelea. Unaweza kutuma video nyingine ikaguliwe."
+  },
+  am: {
+    deleteNotice: "⏱ ይህ ፊልም ከ40 ሰከንድ በኋላ በራስ-ሰር ይሰረዛል።",
+    deleted: "🛡️ በTelegram ላይ ባሉ ሰፊ ገደቦችና የግንኙነት ችግሮች ምክንያት ይህ ፊልም ከውይይቱ ተወግዷል።\n\n📌 በሚቀጥለው ጊዜ ለማስቀመጥ፣ በራስ-ሰር ከመሰረዙ በፊት ወደ Saved Messages ያስቀምጡት ወይም ለጓደኞችዎ ያጋሩት።",
+    movieLimitReached: "🎬 50 ፊልሞችን ተቀብለዋል እና የመቀበያ ገደቡን ደርሰዋል።\n\n🔓 ገደቡን ለማስወገድ ቪዲዮ ወደ ቦቱ ይላኩ። አስተዳዳሪው ከመረመረና ካጸደቀ በኋላ መዳረሻዎ ይመለሳል።",
+    limitWaitingApproval: "⏳ የላኩት ቪዲዮ እስካሁን በአስተዳዳሪው አልጸደቀም። ከተፈቀደ በኋላ ፊልሞችን እንደገና መቀበል ይችላሉ። እባክዎ የግምገማውን ውጤት ይጠብቁ።",
+    limitVideoSubmitted: "✅ ቪዲዮዎ ተቀብሏል እና ለአስተዳዳሪ ግምገማ ተልኳል። ገደቡ የሚወገደው ከፀደቀ ብቻ ነው።",
+    limitUnlocked: "🎉 ቪዲዮዎ ጸድቋል እና የ50 ፊልም ገደቡ ከመለያዎ ተወግዷል። አሁን ፊልሞችን እንደገና መቀበል ይችላሉ።",
+    limitVideoRejected: "❌ ቪዲዮዎ አልጸደቀም፤ ስለዚህ ገደቡ አሁንም ንቁ ነው። ሌላ ቪዲዮ ለግምገማ መላክ ይችላሉ።"
+  },
+  af: {
+    deleteNotice: "⏱ Hierdie film word ná 40 sekondes outomaties verwyder.",
+    deleted: "🛡️ Weens die wydverspreide beperkings en verbindingsprobleme op Telegram is hierdie film uit die gesprek verwyder.\n\n📌 Om dit volgende keer te behou, stoor dit voor die outomatiese verwydering in Saved Messages of deel dit met jou vriende.",
+    movieLimitReached: "🎬 Jy het 50 films ontvang en die ontvangslimiet bereik.\n\n🔓 Stuur 'n video aan die bot om die beperking te laat verwyder. Jou toegang word herstel nadat 'n administrateur dit nagegaan en goedgekeur het.",
+    limitWaitingApproval: "⏳ Jou ingediende video is nog nie deur 'n administrateur goedgekeur nie. Jy kan weer films ontvang nadat dit goedgekeur is. Wag asseblief vir die uitslag.",
+    limitVideoSubmitted: "✅ Jou video is ontvang en wag op 'n administrateur se beoordeling. Die limiet word eers ná goedkeuring verwyder.",
+    limitUnlocked: "🎉 Jou video is goedgekeur en die limiet van 50 films is van jou rekening verwyder. Jy kan nou weer films ontvang.",
+    limitVideoRejected: "❌ Jou video is nie goedgekeur nie; die ontvangslimiet bly dus aktief. Jy kan 'n ander video vir beoordeling stuur."
+  },
+  he: {
+    deleteNotice: "⏱ הסרט יימחק אוטומטית לאחר 40 שניות.",
+    deleted: "🛡️ עקב ההגבלות והתקלות הנרחבות בטלגרם, הסרט הוסר מהשיחה.\n\n📌 כדי לשמור אותו בפעם הבאה, שמרו אותו בהודעות השמורות או שתפו אותו עם חברים לפני המחיקה האוטומטית.",
+    movieLimitReached: "🎬 קיבלת 50 סרטים והגעת למכסת הקבלה.\n\n🔓 כדי להסיר את ההגבלה, שלחו סרטון לבוט. הגישה תחודש רק לאחר שמנהל יבדוק ויאשר אותו.",
+    limitWaitingApproval: "⏳ הסרטון ששלחתם עדיין לא אושר על ידי מנהל. תוכלו לקבל סרטים שוב לאחר האישור. אנא המתינו לתוצאת הבדיקה.",
+    limitVideoSubmitted: "✅ הסרטון התקבל ונשלח לתור הבדיקה של המנהלים. ההגבלה תוסר רק לאחר אישור מנהל.",
+    limitUnlocked: "🎉 הסרטון אושר ומכסת 50 הסרטים הוסרה מהחשבון שלכם. כעת תוכלו לקבל סרטים שוב.",
+    limitVideoRejected: "❌ הסרטון לא אושר ולכן ההגבלה עדיין פעילה. תוכלו לשלוח סרטון אחר לבדיקה."
+  },
+  uk: {
+    deleteNotice: "⏱ Цей фільм буде автоматично видалено через 40 секунд.",
+    deleted: "🛡️ Через масштабні обмеження та збої в Telegram цей фільм видалено з чату.\n\n📌 Щоб зберегти його наступного разу, заздалегідь надішліть його до «Збережених повідомлень» або поділіться з друзями до автоматичного видалення.",
+    movieLimitReached: "🎬 Ви отримали 50 фільмів і досягли ліміту.\n\n🔓 Щоб зняти обмеження, надішліть боту відео. Доступ буде відновлено після перевірки та схвалення адміністратором.",
+    limitWaitingApproval: "⏳ Адміністратор ще не схвалив надіслане вами відео. Ви зможете отримувати фільми знову після схвалення. Будь ласка, дочекайтеся результату перевірки.",
+    limitVideoSubmitted: "✅ Ваше відео отримано та додано до черги на перевірку адміністратором. Ліміт буде знято лише після схвалення.",
+    limitUnlocked: "🎉 Ваше відео схвалено, а ліміт у 50 фільмів знято з вашого облікового запису. Тепер ви знову можете отримувати фільми.",
+    limitVideoRejected: "❌ Ваше відео не схвалено, тому обмеження залишається активним. Ви можете надіслати інше відео на перевірку."
+  },
+  uz: {
+    deleteNotice: "⏱ Bu film 40 soniyadan so‘ng avtomatik o‘chiriladi.",
+    deleted: "🛡️ Telegram’dagi keng ko‘lamli cheklovlar va uzilishlar sababli bu film suhbatdan o‘chirildi.\n\n📌 Keyingi safar uni saqlab qolish uchun avtomatik o‘chirilishidan oldin Saved Messages’ga saqlang yoki do‘stlaringiz bilan ulashing.",
+    movieLimitReached: "🎬 Siz 50 ta film oldingiz va qabul qilish chegarasiga yetdingiz.\n\n🔓 Cheklovni olib tashlash uchun botga video yuboring. Administrator tekshirib tasdiqlagandan keyingina kirish huquqingiz tiklanadi.",
+    limitWaitingApproval: "⏳ Siz yuborgan video hali administrator tomonidan tasdiqlanmadi. Tasdiqlangandan so‘ng yana film olishingiz mumkin. Iltimos, tekshiruv natijasini kuting.",
+    limitVideoSubmitted: "✅ Videongiz qabul qilindi va administrator tekshiruvi navbatiga qo‘shildi. Cheklov faqat administrator tasdiqlaganidan keyin olib tashlanadi.",
+    limitUnlocked: "🎉 Videongiz tasdiqlandi va hisobingizdagi 50 ta film cheklovi olib tashlandi. Endi yana film olishingiz mumkin.",
+    limitVideoRejected: "❌ Videongiz tasdiqlanmadi, shuning uchun film olish cheklovi faol qoladi. Tekshiruv uchun boshqa video yuborishingiz mumkin."
+  },
+  az: {
+    deleteNotice: "⏱ Bu film 40 saniyədən sonra avtomatik silinəcək.",
+    deleted: "🛡️ Telegram-dakı genişmiqyaslı məhdudiyyətlər və bağlantı problemləri səbəbindən bu film söhbətdən silindi.\n\n📌 Növbəti dəfə filmi saxlamaq üçün avtomatik silinməzdən əvvəl onu Saved Messages bölməsinə göndərin və ya dostlarınızla paylaşın.",
+    movieLimitReached: "🎬 Siz 50 film qəbul etmisiniz və qəbul limitinə çatmısınız.\n\n🔓 Məhdudiyyəti götürmək üçün bota bir video göndərin. Girişiniz yalnız admin videonu yoxlayıb təsdiqlədikdən sonra bərpa olunacaq.",
+    limitWaitingApproval: "⏳ Göndərdiyiniz video hələ admin tərəfindən təsdiqlənməyib. Təsdiqdən sonra yenidən film qəbul edə biləcəksiniz. Zəhmət olmasa, yoxlamanın nəticəsini gözləyin.",
+    limitVideoSubmitted: "✅ Videonuz qəbul edildi və admin yoxlamasına göndərildi. Film limiti yalnız admin təsdiqindən sonra götürüləcək.",
+    limitUnlocked: "🎉 Videonuz təsdiqləndi və hesabınızdakı 50 film limiti götürüldü. Artıq yenidən film qəbul edə bilərsiniz.",
+    limitVideoRejected: "❌ Videonuz təsdiqlənmədi, buna görə film qəbulu limiti qüvvədə qalır. Yoxlama üçün başqa video göndərə bilərsiniz."
+  }
+};
+for (const [code, translations] of Object.entries(ACCESS_LIMIT_TEXT)) {
+  Object.assign(TEXT[code], translations);
+}
+
 function normalizeLanguage(language) {
   const code = String(language || "fa").toLowerCase();
   return LANGUAGE_CODES.has(code) ? code : "fa";
@@ -1316,21 +1540,70 @@ async function sendRawMovie(env, chatId, movie, replyMarkup = null) {
   return await telegram(env, "sendVideo", { ...data, video: movie.file_id });
 }
 
+async function scheduleMovieDeletion(env, job) {
+  const namespace = env.MOVIE_DELETION;
+  if (!namespace || typeof namespace.idFromName !== "function" || typeof namespace.get !== "function") {
+    throw new Error("MOVIE_DELETION Durable Object binding is missing. Add the binding and migration from the deployment notes.");
+  }
+  const id = namespace.idFromName(`movie:${job.chat_id}:${job.message_id}`);
+  const stub = namespace.get(id);
+  const response = await stub.fetch("https://movie-deletion.internal/schedule", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(job)
+  });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    throw new Error(`Could not schedule movie deletion: ${response.status} ${detail}`);
+  }
+  return true;
+}
+
+async function enforceMovieReceiveLimit(env, chatId, user) {
+  if (
+    isMainAdmin(env, user.id) ||
+    user.movie_limit_unlocked ||
+    Number(user.movies_received || 0) < MOVIE_RECEIVE_LIMIT
+  ) {
+    return false;
+  }
+  const pendingUnlock = await findPendingLimitUnlock(env, user);
+  await telegram(env, "sendMessage", {
+    chat_id: chatId,
+    text: tr(user, pendingUnlock ? "limitWaitingApproval" : "movieLimitReached")
+  });
+  return true;
+}
+
 async function sendUserMovie(env, chatId, movie, user, ctx) {
   if (!movie) return null;
   if (!(await checkMembership(env, user.id))) {
     await sendMembershipMessage(env, chatId, langOf(user));
     return null;
   }
+  if (await enforceMovieReceiveLimit(env, chatId, user)) return null;
 
   const caption = await buildMovieCaption(env, movie, user);
   const markup = await movieKeyboard(env, user, movie.id);
   const result = await sendRawMovie(env, chatId, { ...movie, caption }, markup);
   if (!result.ok || !result.result?.message_id) return result;
 
+  const receivedBefore = Number(user.movies_received || 0);
   await markMovieSeen(env, user.id, movie);
   await recordHistory(env, user, movie.id);
   await recordUniqueView(env, user, movie.id);
+
+  if (
+    !isMainAdmin(env, user.id) &&
+    !user.movie_limit_unlocked &&
+    receivedBefore < MOVIE_RECEIVE_LIMIT &&
+    Number(user.movies_received || 0) >= MOVIE_RECEIVE_LIMIT
+  ) {
+    await telegram(env, "sendMessage", {
+      chat_id: chatId,
+      text: tr(user, "movieLimitReached")
+    }).catch(error => console.error("Movie limit notice error:", error));
+  }
 
   const messageId = result.result.message_id;
   const refreshedMovie = await findMovie(env, movie.id) || movie;
@@ -1342,29 +1615,16 @@ async function sendUserMovie(env, chatId, movie, user, ctx) {
     reply_markup: markup
   }).catch(() => {});
 
-  const removeLater = async () => {
-    try {
-      await telegram(env, "deleteMessage", { chat_id: chatId, message_id: messageId });
-    } catch (error) {
-      console.error("Movie delete error:", error);
-    }
-    await telegram(env, "sendMessage", {
+  try {
+    await scheduleMovieDeletion(env, {
       chat_id: chatId,
-      text: tr(user, "deleted"),
-      reply_markup: { inline_keyboard: [
-        [{ text: tr(user, "resend"), callback_data: `movie:again:${movie.id}` }],
-        [{ text: tr(user, "changeMovieCategory"), callback_data: "moviecat:choose" }]
-      ] }
-    }).catch(() => {});
-  };
-
-  const timer = new Promise(resolve => {
-    setTimeout(async () => {
-      await removeLater();
-      resolve();
-    }, AUTO_DELETE_TIME);
-  });
-  if (ctx?.waitUntil) ctx.waitUntil(timer);
+      message_id: messageId,
+      movie_id: String(movie.id),
+      user_id: String(user.id)
+    });
+  } catch (error) {
+    console.error("Movie deletion scheduling error:", error);
+  }
   return result;
 }
 
@@ -1407,11 +1667,32 @@ async function handleMovieCategoryCallback(env, callback, ctx) {
   await getMovieForUser(env, chatId, user, ctx);
 }
 
+async function findPendingLimitUnlock(env, user) {
+  const pending = await getPending(env);
+  const request = pending.find(item =>
+    item.for_limit_unlock && String(item.user_id) === String(user.id)
+  );
+  if (request) {
+    if (String(user.movie_limit_pending_id || "") !== String(request.id)) {
+      user.movie_limit_pending_id = String(request.id);
+      await saveUser(env, user);
+    }
+    return request;
+  }
+  if (user.movie_limit_pending_id) {
+    delete user.movie_limit_pending_id;
+    await saveUser(env, user);
+  }
+  return null;
+}
+
 async function getMovieForUser(env, chatId, user, ctx) {
   if (!(await checkMembership(env, user.id))) {
     await sendMembershipMessage(env, chatId, langOf(user));
     return;
   }
+
+  if (await enforceMovieReceiveLimit(env, chatId, user)) return;
 
   const selectedCategory = normalizeMovieCategory(user.movie_category);
   if (!MOVIE_CATEGORIES.has(selectedCategory)) {
@@ -1592,6 +1873,11 @@ async function saveSubmittedMovie(env, message, user) {
   }
   if (!fileId) return null;
 
+  const forLimitUnlock =
+    !isMainAdmin(env, user.id) &&
+    !user.movie_limit_unlocked &&
+    Number(user.movies_received || 0) >= MOVIE_RECEIVE_LIMIT;
+
   const movie = {
     id: randomId(),
     file_id: fileId,
@@ -1600,6 +1886,7 @@ async function saveSubmittedMovie(env, message, user) {
     // Submitter captions are intentionally discarded; accepted movies show only SUPER MAN metadata.
     caption: "",
     metadata_only: true,
+    ...(forLimitUnlock ? { for_limit_unlock: true } : {}),
     user_id: String(user.id),
     added_at: new Date().toISOString(),
     views: 0,
@@ -1614,7 +1901,7 @@ async function saveSubmittedMovie(env, message, user) {
 async function sendSubmittedMovieToAdmin(env, adminId, movie) {
   await telegram(env, "sendMessage", {
     chat_id: adminId,
-    text: `📥 فیلم جدید برای بررسی\n\n👤 کاربر: ${movie.user_id}\n🕐 ${movie.added_at}`,
+    text: `${movie.for_limit_unlock ? "🔓 درخواست برداشتن محدودیت دریافت فیلم\n\n" : "📥 فیلم جدید برای بررسی\n\n"}👤 کاربر: ${movie.user_id}\n🕐 ${movie.added_at}`,
     reply_markup: {
       inline_keyboard: [
         [{ text: "👀 مشاهده", callback_data: `pending:view:${movie.id}` }],
@@ -1635,9 +1922,33 @@ async function handleSubmittedMovie(env, message) {
     await telegram(env, "sendMessage", { chat_id: message.chat.id, text: tr(user, "blocked") });
     return;
   }
+
+  const limitUnlockRequired =
+    !isMainAdmin(env, user.id) &&
+    !user.movie_limit_unlocked &&
+    Number(user.movies_received || 0) >= MOVIE_RECEIVE_LIMIT;
+
+  if (limitUnlockRequired) {
+    const existingRequest = await findPendingLimitUnlock(env, user);
+    if (existingRequest) {
+      await telegram(env, "sendMessage", {
+        chat_id: message.chat.id,
+        text: tr(user, "limitWaitingApproval")
+      });
+      return;
+    }
+  }
+
   const movie = await saveSubmittedMovie(env, message, user);
   if (!movie) return;
-  await telegram(env, "sendMessage", { chat_id: message.chat.id, text: tr(user, "movieReceived") });
+  if (movie.for_limit_unlock) {
+    user.movie_limit_pending_id = String(movie.id);
+    await saveUser(env, user);
+  }
+  await telegram(env, "sendMessage", {
+    chat_id: message.chat.id,
+    text: tr(user, movie.for_limit_unlock ? "limitVideoSubmitted" : "movieReceived")
+  });
   await Promise.all(getMainAdminIds(env).map(adminId => sendSubmittedMovieToAdmin(env, adminId, movie).catch(error => {
     console.error("Submitted movie notification error:", adminId, error);
   })));
@@ -1652,10 +1963,21 @@ async function approvePending(env, movieId, category) {
   list.splice(index, 1);
   await savePending(env, list);
   const userId = movie.user_id;
+  const unlockLimit = Boolean(movie.for_limit_unlock);
   delete movie.user_id;
+  delete movie.for_limit_unlock;
   movie.category = category;
   await addMovie(env, movie);
+
+  if (unlockLimit && userId) {
+    const targetUser = await getUser(env, userId);
+    targetUser.movie_limit_unlocked = true;
+    delete targetUser.movie_limit_pending_id;
+    await saveUser(env, targetUser);
+  }
+
   movie.user_id = userId;
+  movie.limit_unlocked_approved = unlockLimit;
   return movie;
 }
 
@@ -1666,6 +1988,13 @@ async function rejectPending(env, movieId) {
   const movie = list[index];
   list.splice(index, 1);
   await savePending(env, list);
+  if (movie.for_limit_unlock && movie.user_id) {
+    const targetUser = await getUser(env, movie.user_id);
+    if (String(targetUser.movie_limit_pending_id || "") === String(movie.id)) {
+      delete targetUser.movie_limit_pending_id;
+      await saveUser(env, targetUser);
+    }
+  }
   return movie;
 }
 async function showPendingList(env, chatId) {
@@ -3937,7 +4266,10 @@ async function handlePendingCallback(env, callback) {
     if (movie?.user_id) {
       const targetUser = await getUser(env, movie.user_id);
       await ensureLanguageDictionary(env, targetUser.language);
-      await telegram(env, "sendMessage", { chat_id: movie.user_id, text: tr(targetUser, "pendingApproved") }).catch(() => {});
+      await telegram(env, "sendMessage", {
+        chat_id: movie.user_id,
+        text: tr(targetUser, movie.limit_unlocked_approved ? "limitUnlocked" : "pendingApproved")
+      }).catch(() => {});
     }
     await logAction(env, callback.from.id, "pending_approved", { movie_id: movieId, category });
     return;
@@ -3948,7 +4280,10 @@ async function handlePendingCallback(env, callback) {
     if (movie?.user_id) {
       const targetUser = await getUser(env, movie.user_id);
       await ensureLanguageDictionary(env, targetUser.language);
-      await telegram(env, "sendMessage", { chat_id: movie.user_id, text: tr(targetUser, "pendingRejected") }).catch(() => {});
+      await telegram(env, "sendMessage", {
+        chat_id: movie.user_id,
+        text: tr(targetUser, movie.for_limit_unlock ? "limitVideoRejected" : "pendingRejected")
+      }).catch(() => {});
     }
     await logAction(env, callback.from.id, "pending_rejected", { movie_id: movieId });
     return;
@@ -4028,6 +4363,69 @@ async function processUpdate(env, update, ctx) {
   if (update.my_chat_member) await handleMyChatMember(env, update.my_chat_member);
   if (update.message) await handleMessage(env, update.message, ctx);
   if (update.callback_query) await handleCallback(env, update.callback_query, ctx);
+}
+
+// Durable Object alarm scheduler: waitUntil only keeps background work alive for
+// 30 seconds after the webhook response, so a 40-second timer must use an Alarm.
+export class MovieDeletionScheduler {
+  constructor(state, env) {
+    this.state = state;
+    this.env = env;
+  }
+
+  async fetch(request) {
+    if (request.method !== "POST") return new Response("Method Not Allowed", { status: 405 });
+    let job;
+    try {
+      job = await request.json();
+    } catch {
+      return new Response("Invalid JSON", { status: 400 });
+    }
+    if (!job || !job.chat_id || !job.message_id || !job.user_id || !job.movie_id) {
+      return new Response("Missing movie deletion fields", { status: 400 });
+    }
+    await this.state.storage.put("job", {
+      chat_id: job.chat_id,
+      message_id: job.message_id,
+      movie_id: String(job.movie_id),
+      user_id: String(job.user_id)
+    });
+    await this.state.storage.setAlarm(Date.now() + AUTO_DELETE_TIME);
+    return new Response("Scheduled", { status: 202 });
+  }
+
+  async alarm() {
+    const job = await this.state.storage.get("job");
+    if (!job) return;
+
+    const deletion = await telegram(this.env, "deleteMessage", {
+      chat_id: job.chat_id,
+      message_id: job.message_id
+    });
+    if (!deletion?.ok) {
+      const description = String(deletion?.description || "").toLowerCase();
+      if (!description.includes("message to delete not found")) {
+        throw new Error(`Telegram deleteMessage failed: ${deletion?.description || "unknown error"}`);
+      }
+    }
+
+    const user = await getUser(this.env, job.user_id);
+    const notification = await telegram(this.env, "sendMessage", {
+      chat_id: job.chat_id,
+      text: tr(user, "deleted"),
+      reply_markup: {
+        inline_keyboard: [
+          [{ text: tr(user, "resend"), callback_data: `movie:again:${job.movie_id}` }],
+          [{ text: tr(user, "changeMovieCategory"), callback_data: "moviecat:choose" }]
+        ]
+      }
+    });
+    if (!notification?.ok) {
+      throw new Error(`Telegram deletion notice failed: ${notification?.description || "unknown error"}`);
+    }
+
+    await this.state.storage.delete("job");
+  }
 }
 
 export default {
