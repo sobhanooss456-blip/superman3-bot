@@ -117,7 +117,7 @@ function stickerKeyForCallback(data) {
   if (value.startsWith("admin:sticker")) return "stickers";
   if (value.startsWith("lang:")) return "language";
   if (value === "check_membership") return "membership";
-  if (value.startsWith("menu:get") || value.startsWith("movie:again:")) return "get_movie";
+  if (value.startsWith("menu:get") || value.startsWith("movie:again:") || value.startsWith("moviecat:")) return "get_movie";
   if (value.startsWith("menu:submit")) return "submit_movie";
   if (value.startsWith("menu:request") || value.startsWith("request:")) return "request_movie";
   if (value.startsWith("menu:favorites") || value.startsWith("favorite:view:") || value.startsWith("movie:fav:")) return "favorites";
@@ -734,6 +734,37 @@ for (const [code, translations] of Object.entries(NEW_LANGUAGE_TEXT)) {
   TEXT[code] = { ...TEXT.en, ...translations };
 }
 
+// Movie archive category controls and empty-archive messages for all 24 languages.
+const MOVIE_CATEGORY_TEXT = {
+  fa: { movieCategoryPrompt: "🎬 نوع فیلم موردنظر را انتخاب کنید:", movieCategoryAmateur: "🎞 فیلم آماتور", movieCategoryProfessional: "🎬 فیلم حرفه‌ای", changeMovieCategory: "🔄 تغییر نوع فیلم", movieEmpty: "📭 فیلمِ دیده‌نشده‌ای برای ارسال در این بخش از آرشیو باقی نمانده است." },
+  en: { movieCategoryPrompt: "🎬 Choose the type of movie you want:", movieCategoryAmateur: "🎞 Amateur Movie", movieCategoryProfessional: "🎬 Professional Movie", changeMovieCategory: "🔄 Change movie type", movieEmpty: "📭 No unseen movies are left in this archive section." },
+  es: { movieCategoryPrompt: "🎬 Elige el tipo de película que deseas:", movieCategoryAmateur: "🎞 Película amateur", movieCategoryProfessional: "🎬 Película profesional", changeMovieCategory: "🔄 Cambiar tipo de película", movieEmpty: "📭 No quedan películas sin ver en esta sección del archivo." },
+  tr: { movieCategoryPrompt: "🎬 Almak istediğiniz film türünü seçin:", movieCategoryAmateur: "🎞 Amatör Film", movieCategoryProfessional: "🎬 Profesyonel Film", changeMovieCategory: "🔄 Film türünü değiştir", movieEmpty: "📭 Arşivin bu bölümünde izlenmemiş film kalmadı." },
+  ar: { movieCategoryPrompt: "🎬 اختر نوع الفيلم الذي تريده:", movieCategoryAmateur: "🎞 فيلم هاوٍ", movieCategoryProfessional: "🎬 فيلم احترافي", changeMovieCategory: "🔄 تغيير نوع الفيلم", movieEmpty: "📭 لم يتبقَّ أي فيلم غير مُشاهَد في هذا القسم من الأرشيف." },
+  ru: { movieCategoryPrompt: "🎬 Выберите тип фильма:", movieCategoryAmateur: "🎞 Любительский фильм", movieCategoryProfessional: "🎬 Профессиональный фильм", changeMovieCategory: "🔄 Изменить тип фильма", movieEmpty: "📭 В этом разделе архива не осталось непросмотренных фильмов." },
+  fr: { movieCategoryPrompt: "🎬 Choisissez le type de film souhaité :", movieCategoryAmateur: "🎞 Film amateur", movieCategoryProfessional: "🎬 Film professionnel", changeMovieCategory: "🔄 Changer le type de film", movieEmpty: "📭 Il ne reste aucun film non visionné dans cette section de l’archive." },
+  de: { movieCategoryPrompt: "🎬 Wähle die gewünschte Filmkategorie:", movieCategoryAmateur: "🎞 Amateurfilm", movieCategoryProfessional: "🎬 Professioneller Film", changeMovieCategory: "🔄 Filmkategorie ändern", movieEmpty: "📭 In diesem Archivbereich sind keine ungesehenen Filme mehr verfügbar." },
+  nl: { movieCategoryPrompt: "🎬 Kies het soort film dat je wilt:", movieCategoryAmateur: "🎞 Amateurfilm", movieCategoryProfessional: "🎬 Professionele film", changeMovieCategory: "🔄 Filmsoort wijzigen", movieEmpty: "📭 Er zijn geen ongeziene films meer in dit deel van het archief." },
+  zh: { movieCategoryPrompt: "🎬 请选择你想要的电影类型：", movieCategoryAmateur: "🎞 业余电影", movieCategoryProfessional: "🎬 专业电影", changeMovieCategory: "🔄 更改电影类型", movieEmpty: "📭 此档案分类中已没有未看过的电影。" },
+  ko: { movieCategoryPrompt: "🎬 원하는 영화 유형을 선택하세요:", movieCategoryAmateur: "🎞 아마추어 영화", movieCategoryProfessional: "🎬 전문 영화", changeMovieCategory: "🔄 영화 유형 변경", movieEmpty: "📭 이 보관함 분류에는 아직 보지 않은 영화가 더 이상 없습니다." },
+  ja: { movieCategoryPrompt: "🎬 希望する映画の種類を選択してください：", movieCategoryAmateur: "🎞 アマチュア映画", movieCategoryProfessional: "🎬 プロ向け映画", changeMovieCategory: "🔄 映画の種類を変更", movieEmpty: "📭 このアーカイブ区分には未視聴の映画がもうありません。" },
+  hi: { movieCategoryPrompt: "🎬 अपनी पसंद की फ़िल्म का प्रकार चुनें:", movieCategoryAmateur: "🎞 शौकिया फ़िल्म", movieCategoryProfessional: "🎬 पेशेवर फ़िल्म", changeMovieCategory: "🔄 फ़िल्म का प्रकार बदलें", movieEmpty: "📭 इस संग्रह श्रेणी में अब कोई अनदेखी फ़िल्म नहीं बची है।" },
+  ur: { movieCategoryPrompt: "🎬 اپنی پسند کی فلم کی قسم منتخب کریں:", movieCategoryAmateur: "🎞 شوقیہ فلم", movieCategoryProfessional: "🎬 پیشہ ورانہ فلم", changeMovieCategory: "🔄 فلم کی قسم تبدیل کریں", movieEmpty: "📭 اس آرکائیو حصے میں اب کوئی نہ دیکھی گئی فلم باقی نہیں۔" },
+  id: { movieCategoryPrompt: "🎬 Pilih jenis film yang Anda inginkan:", movieCategoryAmateur: "🎞 Film Amatir", movieCategoryProfessional: "🎬 Film Profesional", changeMovieCategory: "🔄 Ubah jenis film", movieEmpty: "📭 Tidak ada film yang belum ditonton tersisa di bagian arsip ini." },
+  pt: { movieCategoryPrompt: "🎬 Escolha o tipo de filme que deseja:", movieCategoryAmateur: "🎞 Filme amador", movieCategoryProfessional: "🎬 Filme profissional", changeMovieCategory: "🔄 Alterar tipo de filme", movieEmpty: "📭 Não restam filmes não vistos nesta seção do arquivo." },
+  it: { movieCategoryPrompt: "🎬 Scegli il tipo di film desiderato:", movieCategoryAmateur: "🎞 Film amatoriale", movieCategoryProfessional: "🎬 Film professionale", changeMovieCategory: "🔄 Cambia tipo di film", movieEmpty: "📭 Non restano film da vedere in questa sezione dell’archivio." },
+  sw: { movieCategoryPrompt: "🎬 Chagua aina ya filamu unayotaka:", movieCategoryAmateur: "🎞 Filamu ya Amatari", movieCategoryProfessional: "🎬 Filamu ya Kitaalamu", changeMovieCategory: "🔄 Badilisha aina ya filamu", movieEmpty: "📭 Hakuna filamu ambazo bado hazijatazamwa katika sehemu hii." },
+  am: { movieCategoryPrompt: "🎬 የሚፈልጉትን የፊልም አይነት ይምረጡ፦", movieCategoryAmateur: "🎞 አማተር ፊልም", movieCategoryProfessional: "🎬 ፕሮፌሽናል ፊልም", changeMovieCategory: "🔄 የፊልም አይነት ቀይር", movieEmpty: "📭 በዚህ የማህደር ክፍል ያልታዩ ፊልሞች አልቀሩም።" },
+  af: { movieCategoryPrompt: "🎬 Kies die soort film wat jy wil ontvang:", movieCategoryAmateur: "🎞 Amateurfilm", movieCategoryProfessional: "🎬 Professionele film", changeMovieCategory: "🔄 Verander filmsoort", movieEmpty: "📭 Daar is geen ongekykte films meer in hierdie argiefafdeling nie." },
+  he: { movieCategoryPrompt: "🎬 בחרו את סוג הסרט הרצוי:", movieCategoryAmateur: "🎞 סרט חובבים", movieCategoryProfessional: "🎬 סרט מקצועי", changeMovieCategory: "🔄 שינוי סוג הסרט", movieEmpty: "📭 לא נותרו סרטים שלא נצפו בחלק זה של הארכיון." },
+  uk: { movieCategoryPrompt: "🎬 Виберіть потрібний тип фільму:", movieCategoryAmateur: "🎞 Аматорський фільм", movieCategoryProfessional: "🎬 Професійний фільм", changeMovieCategory: "🔄 Змінити тип фільму", movieEmpty: "📭 У цьому розділі архіву більше не залишилося непроглянутих фільмів." },
+  uz: { movieCategoryPrompt: "🎬 Kerakli film turini tanlang:", movieCategoryAmateur: "🎞 Havaskor film", movieCategoryProfessional: "🎬 Professional film", changeMovieCategory: "🔄 Film turini o‘zgartirish", movieEmpty: "📭 Arxivning bu bo‘limida ko‘rilmagan filmlar qolmadi." },
+  az: { movieCategoryPrompt: "🎬 İstədiyiniz film növünü seçin:", movieCategoryAmateur: "🎞 Həvəskar film", movieCategoryProfessional: "🎬 Peşəkar film", changeMovieCategory: "🔄 Film növünü dəyiş", movieEmpty: "📭 Arxivin bu bölməsində baxılmamış film qalmayıb." }
+};
+for (const [code, translations] of Object.entries(MOVIE_CATEGORY_TEXT)) {
+  Object.assign(TEXT[code], translations);
+}
+
 function normalizeLanguage(language) {
   const code = String(language || "fa").toLowerCase();
   return LANGUAGE_CODES.has(code) ? code : "fa";
@@ -1095,6 +1126,60 @@ async function showInvite(env, chatId, user) {
    Movies
 ========================================================= */
 
+const MOVIE_CATEGORIES = new Set(["amateur", "professional"]);
+
+function normalizeMovieCategory(category) {
+  const value = String(category || "").toLowerCase();
+  return MOVIE_CATEGORIES.has(value) ? value : "uncategorized";
+}
+
+function adminMovieCategoryLabel(category) {
+  return category === "amateur" ? "🎞 آماتور" : category === "professional" ? "🎬 حرفه‌ای" : "⚪ دسته‌بندی‌نشده";
+}
+
+async function getSeenMovieIds(env, userId, movies = []) {
+  const key = `seen_movies:${userId}`;
+  const raw = await env.BOT_DATA.get(key);
+  if (raw !== null && raw !== undefined) {
+    try {
+      const value = JSON.parse(raw);
+      return new Set(Array.isArray(value) ? value.map(String) : []);
+    } catch {
+      return new Set();
+    }
+  }
+
+  // One-time migration: the previous version stored permanent unique-view keys.
+  // Migrate both movie IDs and file fingerprints to avoid duplicate archive entries.
+  const migrated = [];
+  for (const movie of movies) {
+    if (await env.BOT_DATA.get(`view:${movie.id}:${userId}`)) {
+      migrated.push(String(movie.id));
+      if (movie.file_id) migrated.push(`file:${movie.file_id}`);
+      if (movie.file_unique_id) migrated.push(`unique:${movie.file_unique_id}`);
+    }
+  }
+  if (migrated.length) await putJSON(env, key, migrated);
+  return new Set(migrated);
+}
+
+async function markMovieSeen(env, userId, movie) {
+  const key = `seen_movies:${userId}`;
+  const seen = await getJSON(env, key, []);
+  const ids = Array.isArray(seen) ? seen.map(String) : [];
+  const fingerprints = [String(movie.id)];
+  if (movie.file_id) fingerprints.push(`file:${movie.file_id}`);
+  if (movie.file_unique_id) fingerprints.push(`unique:${movie.file_unique_id}`);
+  let changed = false;
+  for (const fingerprint of fingerprints) {
+    if (!ids.includes(fingerprint)) {
+      ids.push(fingerprint);
+      changed = true;
+    }
+  }
+  if (changed) await putJSON(env, key, ids);
+}
+
 async function getMovies(env) {
   return await getJSON(env, "movies", []);
 }
@@ -1163,18 +1248,6 @@ async function recordHistory(env, user, movieId) {
   await saveUser(env, user);
 }
 
-function movieCountry(movie, user) {
-  return movie.country || user.country || "Unknown";
-}
-
-function countryFlag(country) {
-  return ({
-    Iran: "🇮🇷", France: "🇫🇷", Germany: "🇩🇪", Turkey: "🇹🇷",
-    "United States": "🇺🇸", "United Kingdom": "🇬🇧", India: "🇮🇳",
-    Japan: "🇯🇵", China: "🇨🇳", Russia: "🇷🇺", Unknown: "🌍"
-  })[country] || "🌍";
-}
-
 function cleanMovieCaptionBase(caption) {
   const metadataLine = /^(?:(?:👁\s*)?(?:بازدید|views)\s*[:：]|(?:⭐\s*)?(?:امتیاز|rating)\s*[:：]|(?:👥\s*)?(?:رأی|رای|votes)\s*[:：]|(?:🌍\s*)?(?:کشور|country)\s*[:：]|🌍\s*.+|🆔\s*|📢\s*@Super_Pump2|⏱\s*(?:این فیلم بعد|this movie will be deleted)|🗑\s*(?:فیلم حذف شد|movie deleted))/i;
   return String(caption || "")
@@ -1187,19 +1260,17 @@ function cleanMovieCaptionBase(caption) {
 
 async function buildMovieCaption(env, movie, user) {
   const info = await movieRatingInfo(env, movie.id);
-  const country = movieCountry(movie, user);
   const id = movie.movie_code || movie.id;
   const metadataOnly = Boolean(movie.metadata_only);
   const originalBase = metadataOnly ? "" : cleanMovieCaptionBase(movie.caption);
   const base = originalBase || (metadataOnly ? "" : `🎬 ${tr(user, "movieDefaultTitle")}`);
   const lines = [
-    "𝐒𝐮𝐩𝐞𝐫 𝐌𝐚𝐧#",
+    "𝗦𝘂𝗽𝗲𝗿 𝗠𝗮𝗻",
     ...(base ? ["", base] : []),
     "",
     `👁 ${tr(user, "movieViewsLabel")}: ${Number(movie.views || 0)}`,
     `⭐ ${tr(user, "movieRatingLabel")}: ${info.average ? info.average.toFixed(1) : "0.0"}/5`,
     `👥 ${tr(user, "movieVotesLabel")}: ${info.count}`,
-    `🌍 ${countryFlag(country)} ${country}`,
     `🆔 ${id}`,
     "",
     "📢 @Super_Pump2",
@@ -1218,7 +1289,8 @@ async function movieKeyboard(env, user, movieId) {
       { text: tr(user, "again"), callback_data: `movie:again:${movieId}` }
     ],
     [
-      { text: tr(user, "report"), callback_data: `movie:report:${movieId}` }
+      { text: tr(user, "report"), callback_data: `movie:report:${movieId}` },
+      { text: tr(user, "changeMovieCategory"), callback_data: "moviecat:choose" }
     ]
   ];
   if (!rated) {
@@ -1256,6 +1328,7 @@ async function sendUserMovie(env, chatId, movie, user, ctx) {
   const result = await sendRawMovie(env, chatId, { ...movie, caption }, markup);
   if (!result.ok || !result.result?.message_id) return result;
 
+  await markMovieSeen(env, user.id, movie);
   await recordHistory(env, user, movie.id);
   await recordUniqueView(env, user, movie.id);
 
@@ -1278,7 +1351,10 @@ async function sendUserMovie(env, chatId, movie, user, ctx) {
     await telegram(env, "sendMessage", {
       chat_id: chatId,
       text: tr(user, "deleted"),
-      reply_markup: { inline_keyboard: [[{ text: tr(user, "resend"), callback_data: `movie:again:${movie.id}` }]] }
+      reply_markup: { inline_keyboard: [
+        [{ text: tr(user, "resend"), callback_data: `movie:again:${movie.id}` }],
+        [{ text: tr(user, "changeMovieCategory"), callback_data: "moviecat:choose" }]
+      ] }
     }).catch(() => {});
   };
 
@@ -1292,9 +1368,54 @@ async function sendUserMovie(env, chatId, movie, user, ctx) {
   return result;
 }
 
+async function showMovieCategoryPicker(env, chatId, user) {
+  const current = normalizeMovieCategory(user.movie_category);
+  await telegram(env, "sendMessage", {
+    chat_id: chatId,
+    text: tr(user, "movieCategoryPrompt"),
+    reply_markup: {
+      inline_keyboard: [
+        [{ text: `${current === "amateur" ? "✅ " : ""}${tr(user, "movieCategoryAmateur")}`, callback_data: "moviecat:set:amateur" }],
+        [{ text: `${current === "professional" ? "✅ " : ""}${tr(user, "movieCategoryProfessional")}`, callback_data: "moviecat:set:professional" }]
+      ]
+    }
+  });
+}
+
+async function handleMovieCategoryCallback(env, callback, ctx) {
+  const user = await ensureUser(env, callback.from);
+  const chatId = callback.message?.chat?.id || callback.from.id;
+  const parts = String(callback.data || "").split(":");
+  if (!(await checkMembership(env, user.id)) && !(await isAnyAdmin(env, user.id))) {
+    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: tr(user, "notMember"), show_alert: true });
+    await sendMembershipMessage(env, chatId, langOf(user));
+    return;
+  }
+  if (parts[1] === "choose") {
+    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
+    await showMovieCategoryPicker(env, chatId, user);
+    return;
+  }
+  const category = normalizeMovieCategory(parts[2]);
+  if (!MOVIE_CATEGORIES.has(category)) {
+    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "❌", show_alert: true });
+    return;
+  }
+  user.movie_category = category;
+  await saveUser(env, user);
+  await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "✅" });
+  await getMovieForUser(env, chatId, user, ctx);
+}
+
 async function getMovieForUser(env, chatId, user, ctx) {
   if (!(await checkMembership(env, user.id))) {
     await sendMembershipMessage(env, chatId, langOf(user));
+    return;
+  }
+
+  const selectedCategory = normalizeMovieCategory(user.movie_category);
+  if (!MOVIE_CATEGORIES.has(selectedCategory)) {
+    await showMovieCategoryPicker(env, chatId, user);
     return;
   }
 
@@ -1310,16 +1431,26 @@ async function getMovieForUser(env, chatId, user, ctx) {
     }
   }
 
-  const movies = await getMovies(env);
-  if (!movies.length) {
-    await telegram(env, "sendMessage", { chat_id: chatId, text: tr(user, "movieEmpty") });
+  const allMovies = await getMovies(env);
+  const categoryMovies = allMovies.filter(movie => normalizeMovieCategory(movie.category) === selectedCategory);
+  const seen = await getSeenMovieIds(env, user.id, allMovies);
+  const unseen = categoryMovies.filter(movie =>
+    !seen.has(String(movie.id)) &&
+    !seen.has(`file:${movie.file_id || ""}`) &&
+    !seen.has(`unique:${movie.file_unique_id || ""}`)
+  );
+  if (!unseen.length) {
+    await telegram(env, "sendMessage", {
+      chat_id: chatId,
+      text: tr(user, "movieEmpty"),
+      reply_markup: {
+        inline_keyboard: [[{ text: tr(user, "changeMovieCategory"), callback_data: "moviecat:choose" }]]
+      }
+    });
     return;
-         }
-     const cutoff = now() - HISTORY_TTL;
-  user.history = (Array.isArray(user.history) ? user.history : []).filter(item => Number(item.at || 0) >= cutoff);
-  const unseen = movies.filter(movie => !user.history.some(item => String(item.movie_id) === String(movie.id)));
-  const pool = unseen.length ? unseen : movies;
-  const movie = pool[Math.floor(Math.random() * pool.length)];
+  }
+
+  const movie = unseen[Math.floor(Math.random() * unseen.length)];
   const sent = await sendUserMovie(env, chatId, movie, user, ctx);
   if (sent?.ok && !unlimited) {
     await env.BOT_DATA.put(cooldownKey, String(now()), { expirationTtl: 60 });
@@ -1448,19 +1579,23 @@ async function savePending(env, list) {
 async function saveSubmittedMovie(env, message, user) {
   let type = null;
   let fileId = null;
+  let fileUniqueId = null;
   if (message.video?.file_id) {
     type = "video";
     fileId = message.video.file_id;
+    fileUniqueId = message.video.file_unique_id || null;
   } else if (message.document?.file_id && /^video\//i.test(String(message.document.mime_type || ""))) {
     // Telegram may deliver a video sent as a file in the document field.
     type = "document";
     fileId = message.document.file_id;
+    fileUniqueId = message.document.file_unique_id || null;
   }
   if (!fileId) return null;
 
   const movie = {
     id: randomId(),
     file_id: fileId,
+    ...(fileUniqueId ? { file_unique_id: fileUniqueId } : {}),
     type,
     // Submitter captions are intentionally discarded; accepted movies show only SUPER MAN metadata.
     caption: "",
@@ -1484,9 +1619,10 @@ async function sendSubmittedMovieToAdmin(env, adminId, movie) {
       inline_keyboard: [
         [{ text: "👀 مشاهده", callback_data: `pending:view:${movie.id}` }],
         [
-          { text: "✅ تأیید", callback_data: `pending:approve:${movie.id}` },
-          { text: "❌ رد", callback_data: `pending:reject:${movie.id}` }
-        ]
+          { text: "✅ تأیید آماتور", callback_data: `pending:approve:${movie.id}:amateur` },
+          { text: "✅ تأیید حرفه‌ای", callback_data: `pending:approve:${movie.id}:professional` }
+        ],
+        [{ text: "❌ رد", callback_data: `pending:reject:${movie.id}` }]
       ]
     }
   });
@@ -1507,7 +1643,8 @@ async function handleSubmittedMovie(env, message) {
   })));
 }
 
-async function approvePending(env, movieId) {
+async function approvePending(env, movieId, category) {
+  if (!MOVIE_CATEGORIES.has(String(category || ""))) return null;
   const list = await getPending(env);
   const index = list.findIndex(movie => String(movie.id) === String(movieId));
   if (index === -1) return null;
@@ -1516,6 +1653,7 @@ async function approvePending(env, movieId) {
   await savePending(env, list);
   const userId = movie.user_id;
   delete movie.user_id;
+  movie.category = category;
   await addMovie(env, movie);
   movie.user_id = userId;
   return movie;
@@ -1544,9 +1682,10 @@ async function showPendingList(env, chatId) {
         inline_keyboard: [
           [{ text: "👀 مشاهده", callback_data: `pending:view:${movie.id}` }],
           [
-            { text: "✅ تأیید", callback_data: `pending:approve:${movie.id}` },
-            { text: "❌ رد", callback_data: `pending:reject:${movie.id}` }
-          ]
+            { text: "✅ تأیید آماتور", callback_data: `pending:approve:${movie.id}:amateur` },
+            { text: "✅ تأیید حرفه‌ای", callback_data: `pending:approve:${movie.id}:professional` }
+          ],
+          [{ text: "❌ رد", callback_data: `pending:reject:${movie.id}` }]
         ]
       }
     });
@@ -1557,55 +1696,78 @@ async function showPendingList(env, chatId) {
    Admin movie list
 ========================================================= */
 
-function movieListKeyboard(movies, page) {
+function movieListKeyboard(movies, page, filter = "all") {
   const totalPages = Math.max(1, Math.ceil(movies.length / MOVIE_PAGE_SIZE));
   const safePage = Math.max(0, Math.min(page, totalPages - 1));
   const start = safePage * MOVIE_PAGE_SIZE;
-  const rows = movies.slice(start, start + MOVIE_PAGE_SIZE).map((movie, index) => ([
+  const rows = [
+    [
+      { text: `📚 همه`, callback_data: "adminmovie:list:all:0" },
+      { text: `🎞 آماتور`, callback_data: "adminmovie:list:amateur:0" },
+      { text: `🎬 حرفه‌ای`, callback_data: "adminmovie:list:professional:0" }
+    ],
+    [{ text: "⚪ دسته‌بندی‌نشده", callback_data: "adminmovie:list:uncategorized:0" }]
+  ];
+  rows.push(...movies.slice(start, start + MOVIE_PAGE_SIZE).map((movie, index) => ([
     {
-      text: `${movie.featured ? "⭐" : "🎬"} فیلم شماره ${start + index + 1}`,
+      text: `${movie.featured ? "⭐" : "🎬"} ${adminMovieCategoryLabel(normalizeMovieCategory(movie.category))} · فیلم ${start + index + 1}`,
       callback_data: `adminmovie:view:${movie.id}:${safePage}`
     },
     {
       text: "🗑 حذف",
       callback_data: `adminmovie:deleteask:${movie.id}:${safePage}`
     }
-  ]));
+  ])));
 
   const nav = [];
-  if (safePage > 0) nav.push({ text: "⬅️ قبلی", callback_data: `adminmovie:list:${safePage - 1}` });
-  if (safePage < totalPages - 1) nav.push({ text: "بعدی ➡️", callback_data: `adminmovie:list:${safePage + 1}` });
+  if (safePage > 0) nav.push({ text: "⬅️ قبلی", callback_data: `adminmovie:list:${filter}:${safePage - 1}` });
+  if (safePage < totalPages - 1) nav.push({ text: "بعدی ➡️", callback_data: `adminmovie:list:${filter}:${safePage + 1}` });
   if (nav.length) rows.push(nav);
   rows.push([{ text: "🔙 پنل مدیریت", callback_data: "admin:panel" }]);
   return { inline_keyboard: rows };
 }
 
-async function showAdminMovies(env, chatId, page = 0) {
-  const movies = await getMovies(env);
-  if (!movies.length) {
-    await telegram(env, "sendMessage", { chat_id: chatId, text: "📭 آرشیو فیلم خالی است." });
-    return;
-  }
-  const totalPages = Math.ceil(movies.length / MOVIE_PAGE_SIZE);
+async function showAdminMovies(env, chatId, page = 0, filter = "all") {
+  const allMovies = await getMovies(env);
+  const safeFilter = ["all", "amateur", "professional", "uncategorized"].includes(filter) ? filter : "all";
+  const movies = safeFilter === "all"
+    ? allMovies
+    : allMovies.filter(movie => normalizeMovieCategory(movie.category) === safeFilter);
+  const totalPages = Math.max(1, Math.ceil(movies.length / MOVIE_PAGE_SIZE));
   const safePage = Math.max(0, Math.min(page, totalPages - 1));
+  const filterName = ({ all: "همه فیلم‌ها", amateur: "فیلم‌های آماتور", professional: "فیلم‌های حرفه‌ای", uncategorized: "فیلم‌های دسته‌بندی‌نشده" })[safeFilter];
   await telegram(env, "sendMessage", {
     chat_id: chatId,
-    text: `🎬 لیست فیلم‌ها\n\nصفحه ${safePage + 1} از ${totalPages}\nتعداد کل: ${movies.length}`,
-    reply_markup: movieListKeyboard(movies, safePage)
+    text: `🎬 مدیریت آرشیو فیلم‌ها
+
+📂 بخش: ${filterName}
+📚 تعداد: ${movies.length}
+📄 صفحه ${safePage + 1} از ${totalPages}
+
+برای دسته‌بندی هر فیلم، آن را باز کنید.`,
+    reply_markup: movieListKeyboard(movies, safePage, safeFilter)
   });
 }
 
-async function showAdminMovie(env, callback, movieId, page) {
+async function showAdminMovie(env, callback, movieId, page, answerCallback = true) {
   const movie = await findMovie(env, movieId);
   if (!movie) {
     await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "❌ فیلم پیدا نشد.", show_alert: true });
     return;
   }
-  await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
+  if (answerCallback) await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
   const adminUser = await ensureUser(env, callback.from);
   const caption = await buildMovieCaption(env, movie, adminUser);
+  await telegram(env, "sendMessage", {
+    chat_id: callback.message.chat.id,
+    text: `📂 دسته فعلی فیلم: ${adminMovieCategoryLabel(normalizeMovieCategory(movie.category))}`
+  });
   await sendRawMovie(env, callback.message.chat.id, { ...movie, caption }, {
     inline_keyboard: [
+      [
+        { text: `${movie.category === "amateur" ? "✅ " : ""}🎞 آماتور`, callback_data: `adminmovie:category:${movie.id}:amateur:${page}` },
+        { text: `${movie.category === "professional" ? "✅ " : ""}🎬 حرفه‌ای`, callback_data: `adminmovie:category:${movie.id}:professional:${page}` }
+      ],
       [{ text: "✏️ ادیت", callback_data: `adminmovie:edit:${movie.id}:${page}` }],
       [{ text: "🗑 حذف فیلم", callback_data: `adminmovie:delete:${movie.id}:${page}` }],
       [{ text: movie.featured ? "☆ حذف پیشنهادی" : "⭐ پیشنهادی", callback_data: `adminmovie:featured:${movie.id}:${page}` }],
@@ -3629,8 +3791,36 @@ async function handleAdminCallback(env, callback, ctx) {
   }
 
   if (data.startsWith("adminmovie:list:")) {
+    const parts = data.split(":");
+    const validFilters = ["all", "amateur", "professional", "uncategorized"];
+    const hasFilter = validFilters.includes(parts[2]);
+    const filter = hasFilter ? parts[2] : "all";
+    const page = Number(hasFilter ? parts[3] || 0 : parts[2] || 0);
     await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
-    await showAdminMovies(env, chatId, Number(data.split(":")[2] || 0));
+    await showAdminMovies(env, chatId, page, filter);
+    return;
+  }
+
+  if (data.startsWith("adminmovie:category:")) {
+    const parts = data.split(":");
+    const movieId = parts[2];
+    const category = parts[3];
+    const page = Number(parts[4] || 0);
+    if (!MOVIE_CATEGORIES.has(category)) {
+      await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "❌ دسته نامعتبر است.", show_alert: true });
+      return;
+    }
+    const movies = await getMovies(env);
+    const movie = movies.find(item => String(item.id) === String(movieId));
+    if (!movie) {
+      await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "❌ فیلم پیدا نشد.", show_alert: true });
+      return;
+    }
+    movie.category = category;
+    await saveMovies(env, movies);
+    await logAction(env, userId, "movie_category_changed", { movie_id: movieId, category });
+    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "✅ دسته‌بندی ذخیره شد." });
+    await showAdminMovie(env, callback, movieId, page, false);
     return;
   }
 
@@ -3727,14 +3917,29 @@ async function handlePendingCallback(env, callback) {
   const action = parts[1];
   const movieId = parts[2];
   if (action === "approve") {
-    const movie = await approvePending(env, movieId);
+    const category = parts[3];
+    if (!MOVIE_CATEGORIES.has(String(category || ""))) {
+      await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "ابتدا نوع فیلم را انتخاب کنید.", show_alert: true });
+      await telegram(env, "sendMessage", {
+        chat_id: callback.message.chat.id,
+        text: "📂 این فیلم را در کدام آرشیو قرار بدهم؟",
+        reply_markup: {
+          inline_keyboard: [[
+            { text: "✅ فیلم آماتور", callback_data: `pending:approve:${movieId}:amateur` },
+            { text: "✅ فیلم حرفه‌ای", callback_data: `pending:approve:${movieId}:professional` }
+          ]]
+        }
+      });
+      return;
+    }
+    const movie = await approvePending(env, movieId, category);
     await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: movie ? "✅" : "❌" });
     if (movie?.user_id) {
       const targetUser = await getUser(env, movie.user_id);
       await ensureLanguageDictionary(env, targetUser.language);
       await telegram(env, "sendMessage", { chat_id: movie.user_id, text: tr(targetUser, "pendingApproved") }).catch(() => {});
     }
-    await logAction(env, callback.from.id, "pending_approved", { movie_id: movieId });
+    await logAction(env, callback.from.id, "pending_approved", { movie_id: movieId, category });
     return;
   }
   if (action === "reject") {
@@ -3784,6 +3989,7 @@ async function handleCallback(env, callback, ctx) {
     const stickerKey = stickerKeyForCallback(data);
     if (stickerChatId && stickerKey) await sendSectionSticker(env, stickerChatId, stickerKey);
     if (data.startsWith("lang:")) return await handleLanguageCallback(env, callback);
+    if (data.startsWith("moviecat:")) return await handleMovieCategoryCallback(env, callback, ctx);
     if (data === "check_membership") return await handleMembershipCallback(env, callback);
     if (data.startsWith("group:")) return await handleGroupCallback(env, callback, ctx);
     if (data.startsWith("menu:")) {
