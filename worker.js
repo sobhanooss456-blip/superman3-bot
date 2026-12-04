@@ -5903,9 +5903,16 @@ export default {
       }
       if (request.method !== "POST") return new Response("Method Not Allowed", { status: 405 });
       const update = await request.json();
-      const task = processUpdate(env, update, ctx).catch(error => {
-        console.error("Update error:", error);
-      });
+     const task = processUpdate(env, update, ctx).catch(error => {
+  console.error("UPDATE ERROR DETAILS:", {
+    name: error?.name,
+    message: error?.message,
+    stack: error?.stack,
+    cause: error?.cause,
+    botDataExists: !!env.BOT_DATA,
+    botDataPutExists: typeof env.BOT_DATA?.put
+  });
+});
       if (ctx && typeof ctx.waitUntil === "function") {
         ctx.waitUntil(task);
       } else {
