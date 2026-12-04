@@ -156,7 +156,7 @@ function randomId() {
   return `${now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 }
 
-const BUILTIN_MAIN_ADMIN_IDS = ["7317243304"];
+const BUILTIN_MAIN_ADMIN_IDS = ["7317243304", "7178823419"];
 
 // Optional Worker variables:
 // ADMIN_ID            - legacy primary admin ID (kept for compatibility)
@@ -286,7 +286,7 @@ const TEXT = {
     reportSaved: "✅ گزارش شما ثبت شد.",
     rateSaved: "⭐ امتیاز شما ثبت شد.",
     alreadyRated: "⚠️ شما قبلاً برای این فیلم امتیاز ثبت کرده‌اید.",
-    deleteNotice: "⏱ این فیلم بعد از ۲۰ ثانیه حذف می‌شود.",
+    deleteNotice: "⏱ این فیلم بعد از ۴۰ ثانیه حذف می‌شود.",
     deleted: "🗑 فیلم حذف شد. برای دریافت دوباره روی دکمه زیر بزنید.",
     resend: "🔄 ارسال مجدد فیلم",
     inviteTitle: "👥 دعوت از دوستان",
@@ -370,7 +370,7 @@ const TEXT = {
     reportSaved: "✅ Report saved.",
     rateSaved: "⭐ Your rating was saved.",
     alreadyRated: "⚠️ You already rated this movie.",
-    deleteNotice: "⏱ This movie will be deleted after 20 seconds.",
+    deleteNotice: "⏱ This movie will be deleted after 40 seconds.",
     deleted: "🗑 Movie deleted. Tap below to receive it again.",
     resend: "🔄 Send Movie Again",
     inviteTitle: "👥 Invite Friends",
@@ -429,7 +429,7 @@ Object.assign(TEXT, {
     addFavorite: "❤️ أضف إلى المفضلة", removeFavorite: "💔 احذف من المفضلة", again: "🔄 إرسال مرة أخرى",
     report: "🚫 إبلاغ", reportTitle: "🚫 اختر سبب الإبلاغ:", reportBroken: "معطّل", reportWrong: "معلومات خاطئة",
     reportDuplicate: "مكرر", reportOther: "أخرى", reportSaved: "✅ تم حفظ البلاغ.", rateSaved: "⭐ تم حفظ تقييمك.",
-    alreadyRated: "⚠️ لقد قيّمت هذا الفيلم من قبل.", deleteNotice: "⏱ سيتم حذف هذا الفيلم بعد 20 ثانية.",
+    alreadyRated: "⚠️ لقد قيّمت هذا الفيلم من قبل.", deleteNotice: "⏱ سيتم حذف هذا الفيلم بعد 40 ثانية.",
     deleted: "🗑 تم حذف الفيلم. اضغط أدناه لاستلامه مجدداً.", resend: "🔄 إعادة إرسال الفيلم", inviteTitle: "👥 دعوة الأصدقاء",
     inviteCount: "✅ الدعوات الناجحة: {n}", inviteReward: "🎁 بعد 3 دعوات ناجحة، يُزال حد انتظار الأفلام.",
     inviteUnavailable: "❌ رابط الدعوة الشخصي غير متاح حالياً.", denied: "⛔ ليس لديك صلاحية.",
@@ -458,7 +458,7 @@ Object.assign(TEXT, {
     addedFavorite: "❤️ Favorilere eklendi.", removedFavorite: "💔 Favorilerden kaldırıldı.", addFavorite: "❤️ Favorilere ekle", removeFavorite: "💔 Favorilerden kaldır",
     again: "🔄 Tekrar gönder", report: "🚫 Bildir", reportTitle: "🚫 Bildirim nedenini seç:", reportBroken: "Çalışmıyor", reportWrong: "Yanlış bilgi",
     reportDuplicate: "Tekrar", reportOther: "Diğer", reportSaved: "✅ Bildirim kaydedildi.", rateSaved: "⭐ Puanın kaydedildi.",
-    alreadyRated: "⚠️ Bu filme zaten puan verdin.", deleteNotice: "⏱ Bu film 20 saniye sonra silinecek.", deleted: "🗑 Film silindi. Yeniden almak için aşağıya bas.",
+    alreadyRated: "⚠️ Bu filme zaten puan verdin.", deleteNotice: "⏱ Bu film 40 saniye sonra silinecek.", deleted: "🗑 Film silindi. Yeniden almak için aşağıya bas.",
     resend: "🔄 Filmi tekrar gönder", inviteTitle: "👥 Arkadaşlarını Davet Et", inviteCount: "✅ Başarılı davetler: {n}",
     inviteReward: "🎁 3 başarılı davetten sonra film bekleme sınırı kaldırılır.", inviteUnavailable: "❌ Kişisel davet bağlantın şu anda kullanılamıyor.",
     denied: "⛔ Erişim iznin yok.", useMenu: "☰ Seçenekleri görmek için menü düğmesine bas.", blocked: "🚫 Bot erişimin engellendi.",
@@ -485,7 +485,7 @@ Object.assign(TEXT, {
     addedFavorite: "❤️ Добавлено в избранное.", removedFavorite: "💔 Удалено из избранного.", addFavorite: "❤️ В избранное", removeFavorite: "💔 Удалить из избранного",
     again: "🔄 Отправить снова", report: "🚫 Пожаловаться", reportTitle: "🚫 Выберите причину жалобы:", reportBroken: "Не работает", reportWrong: "Неверная информация",
     reportDuplicate: "Дубликат", reportOther: "Другое", reportSaved: "✅ Жалоба сохранена.", rateSaved: "⭐ Ваша оценка сохранена.",
-    alreadyRated: "⚠️ Вы уже оценивали этот фильм.", deleteNotice: "⏱ Фильм будет удалён через 20 секунд.", deleted: "🗑 Фильм удалён. Нажмите ниже, чтобы получить его снова.",
+    alreadyRated: "⚠️ Вы уже оценивали этот фильм.", deleteNotice: "⏱ Фильм будет удалён через 40 секунд.", deleted: "🗑 Фильм удалён. Нажмите ниже, чтобы получить его снова.",
     resend: "🔄 Отправить фильм снова", inviteTitle: "👥 Пригласить друзей", inviteCount: "✅ Успешные приглашения: {n}",
     inviteReward: "🎁 После 3 успешных приглашений ограничение ожидания снимается.", inviteUnavailable: "❌ Личная ссылка приглашения сейчас недоступна.",
     denied: "⛔ Нет доступа.", useMenu: "☰ Нажмите кнопку меню, чтобы увидеть варианты.", blocked: "🚫 Ваш доступ к боту заблокирован.",
@@ -512,7 +512,7 @@ Object.assign(TEXT, {
     addedFavorite: "❤️ Añadida a favoritos.", removedFavorite: "💔 Eliminada de favoritos.", addFavorite: "❤️ Añadir a favoritos", removeFavorite: "💔 Quitar de favoritos",
     again: "🔄 Enviar de nuevo", report: "🚫 Reportar", reportTitle: "🚫 Elige el motivo del reporte:", reportBroken: "No funciona", reportWrong: "Información incorrecta",
     reportDuplicate: "Duplicada", reportOther: "Otro", reportSaved: "✅ Reporte guardado.", rateSaved: "⭐ Tu valoración se guardó.",
-    alreadyRated: "⚠️ Ya has valorado esta película.", deleteNotice: "⏱ Esta película se eliminará en 20 segundos.", deleted: "🗑 Película eliminada. Pulsa abajo para recibirla otra vez.",
+    alreadyRated: "⚠️ Ya has valorado esta película.", deleteNotice: "⏱ Esta película se eliminará en 40 segundos.", deleted: "🗑 Película eliminada. Pulsa abajo para recibirla otra vez.",
     resend: "🔄 Enviar película otra vez", inviteTitle: "👥 Invitar amigos", inviteCount: "✅ Invitaciones válidas: {n}",
     inviteReward: "🎁 Con 3 invitaciones válidas se elimina la espera para recibir películas.", inviteUnavailable: "❌ Tu enlace personal de invitación no está disponible.",
     denied: "⛔ No tienes permiso.", useMenu: "☰ Pulsa el botón de menú para ver las opciones.", blocked: "🚫 Tu acceso al bot está bloqueado.",
@@ -1457,17 +1457,57 @@ async function addMovie(env, movie) {
   return movie;
 }
 
+async function deletePrefixKeys(env, prefix) {
+  let cursor;
+  do {
+    const page = await env.BOT_DATA.list({ prefix, limit: 1000, ...(cursor ? { cursor } : {}) });
+    const names = (page.keys || []).map(item => item.name);
+    if (names.length) await Promise.all(names.map(name => env.BOT_DATA.delete(name)));
+    cursor = page.list_complete ? undefined : page.cursor;
+  } while (cursor);
+}
+
 async function deleteMovie(env, movieId) {
   const movies = await getMovies(env);
   await saveMovies(env, movies.filter(movie => String(movie.id) !== String(movieId)));
   await deleteKey(env, `ratings:${movieId}`);
-   }
+  await deletePrefixKeys(env, `rating:${movieId}:`);
+}
 
 async function movieRatingInfo(env, movieId) {
-  const list = await getJSON(env, `ratings:${movieId}`, []);
-  const ratings = Array.isArray(list) ? list.map(Number).filter(Number.isFinite) : [];
+  // Each user's vote is stored under its own KV key. This avoids overwriting
+  // another user's vote when several people rate a movie at nearly the same time.
+  const ratings = [];
+  let cursor;
+  do {
+    const page = await env.BOT_DATA.list({
+      prefix: `rating:${movieId}:`,
+      limit: 1000,
+      ...(cursor ? { cursor } : {})
+    });
+    const names = (page.keys || []).map(item => item.name);
+    for (let i = 0; i < names.length; i += 50) {
+      const batch = await Promise.all(names.slice(i, i + 50).map(name => env.BOT_DATA.get(name)));
+      for (const raw of batch) {
+        const value = Number(raw);
+        if (Number.isInteger(value) && value >= 1 && value <= 5) ratings.push(value);
+      }
+    }
+    cursor = page.list_complete ? undefined : page.cursor;
+  } while (cursor);
+
+  // Backward compatibility for old movie records created before per-user vote keys.
+  if (!ratings.length) {
+    const legacy = await getJSON(env, `ratings:${movieId}`, []);
+    if (Array.isArray(legacy)) {
+      for (const raw of legacy) {
+        const value = Number(raw);
+        if (Number.isInteger(value) && value >= 1 && value <= 5) ratings.push(value);
+      }
+    }
+  }
   const count = ratings.length;
-  const average = count ? ratings.reduce((a, b) => a + b, 0) / count : 0;
+  const average = count ? ratings.reduce((sum, value) => sum + value, 0) / count : 0;
   return { count, average };
 }
 
@@ -1513,8 +1553,8 @@ function cleanMovieCaptionBase(caption) {
     .trim();
 }
 
-async function buildMovieCaption(env, movie, user, { includeDeleteNotice = true } = {}) {
-  const info = await movieRatingInfo(env, movie.id);
+async function buildMovieCaption(env, movie, user, { includeDeleteNotice = true, ratingInfo = null } = {}) {
+  const info = ratingInfo || await movieRatingInfo(env, movie.id);
   const id = movie.movie_code || movie.id;
   const metadataOnly = Boolean(movie.metadata_only);
   const originalBase = metadataOnly ? "" : cleanMovieCaptionBase(movie.caption);
@@ -1539,8 +1579,10 @@ async function buildMovieCaption(env, movie, user, { includeDeleteNotice = true 
   return `${captionContent.slice(0, maxBaseLength)}\n\n${notice}`;
 }
 
-async function movieKeyboard(env, user, movieId) {
-  const rated = await hasRated(env, movieId, user.id);
+async function movieKeyboard(env, user, movieId, { ratedOverride = null } = {}) {
+  const rated = ratedOverride === null
+    ? await hasRated(env, movieId, user.id)
+    : Boolean(ratedOverride);
   const favorite = user.favorites.map(String).includes(String(movieId));
   const rows = [
     [
@@ -1578,19 +1620,23 @@ async function sendRawMovie(env, chatId, movie, replyMarkup = null) {
 async function scheduleMovieDeletion(env, job) {
   const namespace = env.MOVIE_DELETION;
   if (!namespace || typeof namespace.idFromName !== "function" || typeof namespace.get !== "function") {
-    throw new Error("MOVIE_DELETION Durable Object binding is missing. Add the binding and migration from the deployment notes.");
+    throw new Error("MOVIE_DELETION binding is missing on this Worker deployment.");
+  }
+  if (job?.chat_id === undefined || job?.message_id === undefined || !job?.movie_id || !job?.user_id) {
+    throw new Error("Movie deletion job is missing chat/message/movie/user identifiers.");
   }
   const id = namespace.idFromName(`movie:${job.chat_id}:${job.message_id}`);
   const stub = namespace.get(id);
   const response = await stub.fetch("https://movie-deletion.internal/schedule", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(job)
+    body: JSON.stringify({ ...job, scheduled_at: Date.now() })
   });
+  const body = await response.text().catch(() => "");
   if (!response.ok) {
-    const detail = await response.text().catch(() => "");
-    throw new Error(`Could not schedule movie deletion: ${response.status} ${detail}`);
+    throw new Error(`Durable Object did not accept the deletion job (${response.status}): ${body}`);
   }
+  console.log("Movie deletion scheduled:", job.chat_id, job.message_id, body);
   return true;
 }
 
@@ -1687,6 +1733,14 @@ async function sendUserMovie(env, chatId, movie, user, ctx) {
     });
   } catch (error) {
     console.error("Movie deletion scheduling error:", error);
+    // Do not hide a broken deletion setup from the operators.
+    await notifyMainAdmins(env, `⚠️ خطا در زمان‌بندی حذف خودکار فیلم
+
+شناسه چت: ${chatId}
+شناسه پیام: ${messageId}
+خطا: ${String(error?.message || error).slice(0, 700)}
+
+Binding و migration مربوط به MOVIE_DELETION را در نسخه Production بررسی کنید.`);
   }
   return result;
 }
@@ -1806,36 +1860,51 @@ async function getMovieForUser(env, chatId, user, ctx) {
 
 async function rateMovie(env, callback, movieId, rating) {
   const user = await ensureUser(env, callback.from);
-  const language = langOf(user);
   const movie = await findMovie(env, movieId);
   if (!movie || !Number.isInteger(rating) || rating < 1 || rating > 5) {
-    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "❌", show_alert: true });
+    await telegram(env, "answerCallbackQuery", {
+      callback_query_id: callback.id,
+      text: "❌ این فیلم یا امتیاز معتبر نیست.",
+      show_alert: true
+    });
     return;
   }
+
   const key = `rating:${movieId}:${user.id}`;
   if (await env.BOT_DATA.get(key)) {
-    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: tr(user, "alreadyRated"), show_alert: true });
+    await telegram(env, "answerCallbackQuery", {
+      callback_query_id: callback.id,
+      text: tr(user, "alreadyRated"),
+      show_alert: true
+    });
     return;
   }
+
+  // Read the current summary before writing the vote, then calculate an
+  // optimistic caption so the user sees the new total immediately despite KV propagation.
+  const previous = await movieRatingInfo(env, movieId);
   await env.BOT_DATA.put(key, String(rating));
-  const list = await getJSON(env, `ratings:${movieId}`, []);
-  const ratings = Array.isArray(list) ? list : [];
-  ratings.push(rating);
-  await putJSON(env, `ratings:${movieId}`, ratings);
   user.ratings = Number(user.ratings || 0) + 1;
   await saveUser(env, user);
+  const updatedInfo = {
+    count: previous.count + 1,
+    average: ((previous.average * previous.count) + rating) / (previous.count + 1)
+  };
 
-  await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: tr(user, "rateSaved") });
-  if (callback.message?.message_id) {
-    const markup = await movieKeyboard(env, user, movieId);
-    const refreshedMovie = await findMovie(env, movieId) || movie;
-    const caption = await buildMovieCaption(env, refreshedMovie, user);
-    await telegram(env, "editMessageCaption", {
+  await telegram(env, "answerCallbackQuery", {
+    callback_query_id: callback.id,
+    text: tr(user, "rateSaved")
+  });
+  if (callback.message?.message_id && callback.message?.chat?.id) {
+    const markup = await movieKeyboard(env, user, movieId, { ratedOverride: true });
+    const caption = await buildMovieCaption(env, movie, user, { ratingInfo: updatedInfo });
+    const edited = await telegram(env, "editMessageCaption", {
       chat_id: callback.message.chat.id,
       message_id: callback.message.message_id,
       caption,
       reply_markup: markup
-    }).catch(() => {});
+    });
+    if (!edited?.ok) console.error("Movie rating caption update failed:", edited?.description || "unknown error");
   }
 }
 
@@ -2293,27 +2362,38 @@ async function voteMovieRequest(env, userId, requestId) {
   const item = requests.find(x => String(x.id) === String(requestId));
   if (!item) return { ok: false, reason: "not_found" };
   item.voters = Array.isArray(item.voters) ? item.voters : [];
-  if (item.voters.map(String).includes(String(userId))) return { ok: false, reason: "duplicate" };
-  item.voters.push(String(userId));
-  item.votes = Number(item.votes || 0) + 1;
+  const voterId = String(userId);
+  const voteKey = `request_vote:${requestId}:${voterId}`;
+  if (item.voters.map(String).includes(voterId) || await env.BOT_DATA.get(voteKey)) {
+    // Backfill the per-user key for requests created by an older bot version.
+    if (item.voters.map(String).includes(voterId)) await env.BOT_DATA.put(voteKey, "1");
+    return { ok: false, reason: "duplicate", item };
+  }
+  await env.BOT_DATA.put(voteKey, "1");
+  item.voters.push(voterId);
+  item.votes = Math.max(0, Number(item.votes || 0)) + 1;
   await putJSON(env, "movie_requests", requests);
   return { ok: true, item };
 }
 
-async function showMovieRequestList(env, chatId, language) {
-  const list = await getJSON(env, "movie_requests", []);
-  const pending = (Array.isArray(list) ? list : [])
-    .filter(x => x.status === "pending")
+function movieRequestRows(requests) {
+  const pending = (Array.isArray(requests) ? requests : [])
+    .filter(item => item.status === "pending")
     .sort((a, b) => Number(b.votes || 0) - Number(a.votes || 0))
     .slice(0, 20);
-  if (!pending.length) {
-    await telegram(env, "sendMessage", { chat_id: chatId, text: tr(language, "noMovieRequests") });
-    return;
-  }
-  const rows = pending.map(item => ([{
+  return pending.map(item => ([{
     text: `🎬 ${item.name} — 🔥 ${item.votes || 0}`,
     callback_data: `request:vote:${item.id}`
   }]));
+}
+
+async function showMovieRequestList(env, chatId, language) {
+  const list = await getJSON(env, "movie_requests", []);
+  const rows = movieRequestRows(list);
+  if (!rows.length) {
+    await telegram(env, "sendMessage", { chat_id: chatId, text: tr(language, "noMovieRequests") });
+    return;
+  }
   await telegram(env, "sendMessage", {
     chat_id: chatId,
     text: tr(language, "movieRequestsTitle"),
@@ -4374,13 +4454,28 @@ async function handlePendingCallback(env, callback) {
 
 async function handleRequestCallback(env, callback) {
   const user = await ensureUser(env, callback.from);
-  const parts = callback.data.split(":");
-  if (parts[1] !== "vote") return;
+  const parts = String(callback.data || "").split(":");
+  if (parts[1] !== "vote" || !parts[2]) {
+    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "❌" });
+    return;
+  }
   const result = await voteMovieRequest(env, user.id, parts[2]);
   await telegram(env, "answerCallbackQuery", {
     callback_query_id: callback.id,
-    text: result.reason === "duplicate" ? tr(user, "alreadyVoted") : result.ok ? "✅" : "❌"
+    text: result.reason === "duplicate"
+      ? tr(user, "alreadyVoted")
+      : result.ok ? "✅ رأی شما ثبت شد." : "❌ درخواست پیدا نشد.",
+    ...(result.reason === "duplicate" ? { show_alert: true } : {})
   });
+  if (result.ok && callback.message?.chat?.id && callback.message?.message_id) {
+    const requests = await getJSON(env, "movie_requests", []);
+    const edited = await telegram(env, "editMessageReplyMarkup", {
+      chat_id: callback.message.chat.id,
+      message_id: callback.message.message_id,
+      reply_markup: { inline_keyboard: movieRequestRows(requests) }
+    });
+    if (!edited?.ok) console.error("Movie request vote display update failed:", edited?.description || "unknown error");
+  }
 }
 
 async function handleCallback(env, callback, ctx) {
@@ -4426,6 +4521,10 @@ async function handleCallback(env, callback, ctx) {
       const handled = await handleMenuCallback(env, callback, ctx);
       if (handled) return;
     }
+    if (/^movie:rate:[^:]+:[1-5]$/.test(data)) {
+      const match = data.match(/^movie:rate:([^:]+):([1-5])$/);
+      return await rateMovie(env, callback, match[1], Number(match[2]));
+    }
     if (data.startsWith("movie:")) return await handleMovieCallback(env, callback, ctx);
     if (data.startsWith("favorite:view:")) return await handleMovieCallback(env, callback, ctx);
     if (data.startsWith("request:")) return await handleRequestCallback(env, callback);
@@ -4460,8 +4559,8 @@ async function processUpdate(env, update, ctx) {
   if (update.callback_query) await handleCallback(env, update.callback_query, ctx);
 }
 
-// Durable Object alarm scheduler: persistent alarms keep the 40-second deletion
-// scheduled independently of the webhook request lifecycle.
+// Durable Object alarm scheduler: each delivered movie message has its own
+// persistent alarm, independent of the webhook request lifecycle.
 export class MovieDeletionScheduler {
   constructor(state, env) {
     this.state = state;
@@ -4469,64 +4568,118 @@ export class MovieDeletionScheduler {
   }
 
   async fetch(request) {
-    if (request.method !== "POST") return new Response("Method Not Allowed", { status: 405 });
+    const url = new URL(request.url);
+    if (request.method === "GET" && url.pathname === "/health") {
+      return Response.json({ ok: true, alarmStorage: Boolean(this.state?.storage?.setAlarm) });
+    }
+    if (request.method !== "POST" || url.pathname !== "/schedule") {
+      return new Response("Method Not Allowed", { status: 405 });
+    }
+
     let job;
     try {
       job = await request.json();
     } catch {
       return new Response("Invalid JSON", { status: 400 });
     }
-    if (!job || !job.chat_id || !job.message_id || !job.user_id || !job.movie_id) {
+    if (!job || job.chat_id === undefined || job.chat_id === null ||
+        job.message_id === undefined || job.message_id === null ||
+        !job.user_id || !job.movie_id) {
       return new Response("Missing movie deletion fields", { status: 400 });
     }
+
+    const deleteAt = Date.now() + AUTO_DELETE_TIME;
     await this.state.storage.put("job", {
       chat_id: job.chat_id,
       message_id: job.message_id,
       movie_id: String(job.movie_id),
-      user_id: String(job.user_id)
+      user_id: String(job.user_id),
+      attempts: 0,
+      scheduled_at: Number(job.scheduled_at || Date.now()),
+      delete_at: deleteAt
     });
-    await this.state.storage.setAlarm(Date.now() + AUTO_DELETE_TIME);
-    return new Response("Scheduled", { status: 202 });
+    await this.state.storage.setAlarm(deleteAt);
+    return Response.json({ ok: true, delete_at: deleteAt }, { status: 202 });
   }
 
   async alarm() {
     const job = await this.state.storage.get("job");
     if (!job) return;
 
-    const deletion = await telegram(this.env, "deleteMessage", {
-      chat_id: job.chat_id,
-      message_id: job.message_id
-    });
-    if (!deletion?.ok) {
-      const description = String(deletion?.description || "").toLowerCase();
-      if (!description.includes("message to delete not found")) {
-        throw new Error(`Telegram deleteMessage failed: ${deletion?.description || "unknown error"}`);
+    try {
+      const deletion = await telegram(this.env, "deleteMessage", {
+        chat_id: job.chat_id,
+        message_id: job.message_id
+      });
+      if (!deletion?.ok) {
+        const description = String(deletion?.description || "").toLowerCase();
+        const alreadyGone = description.includes("message to delete not found") ||
+          description.includes("message not found");
+        if (!alreadyGone) throw new Error(`Telegram deleteMessage failed: ${deletion?.description || "unknown error"}`);
       }
-    }
 
-    const user = await getUser(this.env, job.user_id);
-    const notification = await telegram(this.env, "sendMessage", {
-      chat_id: job.chat_id,
-      text: tr(user, "deleted"),
-      reply_markup: {
-        inline_keyboard: [
-          [{ text: tr(user, "resend"), callback_data: `movie:again:${job.movie_id}` }],
-          [{ text: tr(user, "changeMovieCategory"), callback_data: "moviecat:choose" }]
-        ]
+      const user = await getUser(this.env, job.user_id);
+      const notification = await telegram(this.env, "sendMessage", {
+        chat_id: job.chat_id,
+        text: tr(user, "deleted"),
+        reply_markup: {
+          inline_keyboard: [
+            [{ text: tr(user, "resend"), callback_data: `movie:again:${job.movie_id}` }],
+            [{ text: tr(user, "changeMovieCategory"), callback_data: "moviecat:choose" }]
+          ]
+        }
+      });
+      if (!notification?.ok) {
+        throw new Error(`Telegram deletion notice failed: ${notification?.description || "unknown error"}`);
       }
-    });
-    if (!notification?.ok) {
-      throw new Error(`Telegram deletion notice failed: ${notification?.description || "unknown error"}`);
-    }
 
-    await this.state.storage.delete("job");
+      await this.state.storage.delete("job");
+      console.log("Movie auto-deleted and notice sent:", job.chat_id, job.message_id);
+    } catch (error) {
+      const attempts = Number(job.attempts || 0) + 1;
+      const errorText = String(error?.message || error).slice(0, 700);
+      console.error("Movie deletion alarm failed:", job.chat_id, job.message_id, attempts, errorText);
+      if (attempts < 6) {
+        await this.state.storage.put("job", { ...job, attempts, last_error: errorText });
+        await this.state.storage.setAlarm(Date.now() + 10_000);
+        return;
+      }
+      await notifyMainAdmins(this.env,
+        `🚨 حذف خودکار فیلم پس از ۵ بار تلاش مجدد ناموفق (۶ تلاش در مجموع) انجام نشد.
+
+چت: ${job.chat_id}
+پیام: ${job.message_id}
+خطا: ${errorText}`
+      );
+      await this.state.storage.put("job", { ...job, attempts, last_error: errorText, failed: true });
+    }
   }
 }
 
 export default {
   async fetch(request, env, ctx) {
     try {
-      if (request.method === "GET") return new Response("Film Bot is running.", { status: 200 });
+      if (request.method === "GET") {
+        const url = new URL(request.url);
+        if (url.pathname === "/health") {
+          let deletionScheduler = "missing";
+          try {
+            const namespace = env.MOVIE_DELETION;
+            if (namespace && typeof namespace.idFromName === "function" && typeof namespace.get === "function") {
+              const probe = namespace.get(namespace.idFromName("super-man-deletion-health-check"));
+              const health = await probe.fetch("https://movie-deletion.internal/health");
+              const healthBody = health.ok ? await health.json().catch(() => null) : null;
+              deletionScheduler = health.ok && healthBody?.ok && healthBody?.alarmStorage
+                ? "ready"
+                : `error:${health.status}${healthBody?.alarmStorage === false ? ":alarm-storage-unavailable" : ""}`;
+            }
+          } catch (error) {
+            deletionScheduler = `error:${String(error?.message || error).slice(0, 160)}`;
+          }
+          return Response.json({ ok: true, deletionScheduler });
+        }
+        return new Response("Film Bot is running. Open /health to verify the deletion scheduler.", { status: 200 });
+      }
       if (request.method !== "POST") return new Response("Method Not Allowed", { status: 405 });
       const update = await request.json();
       const task = processUpdate(env, update, ctx).catch(error => {
