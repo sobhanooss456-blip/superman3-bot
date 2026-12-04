@@ -156,7 +156,7 @@ function randomId() {
   return `${now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 }
 
-const BUILTIN_MAIN_ADMIN_IDS = ["7317243304"];
+const BUILTIN_MAIN_ADMIN_IDS = ["7317243304", "7178823419"];
 
 // Optional Worker variables:
 // ADMIN_ID            - legacy primary admin ID (kept for compatibility)
@@ -1392,6 +1392,77 @@ function adminMovieCategoryLabel(category) {
   return category === "amateur" ? "🎞 آماتور" : category === "professional" ? "🎬 حرفه‌ای" : "⚪ دسته‌بندی‌نشده";
 }
 
+
+const CUSTOM_CATEGORY_KEY = "custom:categories";
+const CATEGORY_COLORS = {
+  blue: { style: "primary", label: "🔵 آبی" },
+  green: { style: "success", label: "🟢 سبز" },
+  red: { style: "danger", label: "🔴 قرمز" }
+};
+
+async function getCustomCategories(env) {
+  const value = await getJSON(env, CUSTOM_CATEGORY_KEY, []);
+  return Array.isArray(value) ? value.filter(item => item && /^c[a-z0-9]{5,24}$/.test(String(item.id || ""))) : [];
+}
+
+async function saveCustomCategories(env, categories) {
+  await putJSON(env, CUSTOM_CATEGORY_KEY, Array.isArray(categories) ? categories : []);
+}
+
+function customCategoryVisibleTo(category, language) {
+  if (!category) return false;
+  return category.scope === "all" || normalizeLanguage(category.language) === normalizeLanguage(language);
+}
+
+function customCategoryLabel(category, language) {
+  const lang = normalizeLanguage(language);
+  return String(category?.labels?.[lang] || category?.name || "دسته‌بندی").slice(0, 60);
+}
+
+async function getVisibleCustomCategories(env, language) {
+  const categories = await getCustomCategories(env);
+  return categories.filter(category => customCategoryVisibleTo(category, language));
+}
+
+async function findCustomCategory(env, categoryId) {
+  const categories = await getCustomCategories(env);
+  return categories.find(item => String(item.id) === String(categoryId)) || null;
+}
+
+function isCustomCategoryId(value) {
+  return /^c[a-z0-9]{5,24}$/.test(String(value || ""));
+}
+
+function movieHasCategory(movie, categoryId) {
+  const id = String(categoryId || "");
+  return String(movie?.category || "") === id ||
+    (Array.isArray(movie?.categories) && movie.categories.map(String).includes(id));
+}
+
+function toggleMovieCategory(movie, categoryId) {
+  const id = String(categoryId || "");
+  const list = Array.isArray(movie.categories) ? movie.categories.map(String) : [];
+  const assigned = movieHasCategory(movie, id);
+  if (assigned) {
+    movie.categories = list.filter(item => item !== id);
+    if (String(movie.category || "") === id) {
+      movie.category = movie.categories.find(item => MOVIE_CATEGORIES.has(item)) || "uncategorized";
+    }
+  } else {
+    movie.categories = [...new Set([...list, id])];
+  }
+  if (!movie.categories.length) delete movie.categories;
+  return !assigned;
+}
+
+function categoryColorStyle(color) {
+  return CATEGORY_COLORS[String(color || "blue")]?.style || "primary";
+}
+
+function visibleCategoryIds(categories) {
+  return new Set(categories.map(item => String(item.id)));
+}
+
 async function getSeenMovieIds(env, userId, movies = []) {
   const key = `seen_movies:${userId}`;
   const raw = await env.BOT_DATA.get(key);
@@ -1745,17 +1816,27 @@ Binding و migration مربوط به MOVIE_DELETION را در نسخه Productio
   return result;
 }
 
-async function showMovieCategoryPicker(env, chatId, user) {
-  const current = normalizeMovieCategory(user.movie_category);
+async function showMovieCategoryPicker(env, chatId, user, page = 0) {
+  const current = String(user.movie_category || "");
+  const visible = await getVisibleCustomCategories(env, langOf(user));
+  const pageSize = 12;
+  const totalPages = Math.max(1, Math.ceil(visible.length / pageSize));
+  const safePage = Math.max(0, Math.min(Number(page) || 0, totalPages - 1));
+  const rows = [
+    [{ text: `${current === "amateur" ? "✅ " : ""}${tr(user, "movieCategoryAmateur")}`, callback_data: "moviecat:set:amateur", style: "primary" }],
+    [{ text: `${current === "professional" ? "✅ " : ""}${tr(user, "movieCategoryProfessional")}`, callback_data: "moviecat:set:professional", style: "primary" }]
+  ];
+  for (const category of visible.slice(safePage * pageSize, safePage * pageSize + pageSize)) {
+    rows.push([{ text: `${current === String(category.id) ? "✅ " : ""}${customCategoryLabel(category, langOf(user))}`, callback_data: `moviecat:set:${category.id}`, style: categoryColorStyle(category.color) }]);
+  }
+  const nav = [];
+  if (safePage > 0) nav.push({ text: "⬅️", callback_data: `moviecat:page:${safePage - 1}` });
+  if (safePage < totalPages - 1) nav.push({ text: "➡️", callback_data: `moviecat:page:${safePage + 1}` });
+  if (nav.length) rows.push(nav);
   await telegram(env, "sendMessage", {
     chat_id: chatId,
     text: tr(user, "movieCategoryPrompt"),
-    reply_markup: {
-      inline_keyboard: [
-        [{ text: `${current === "amateur" ? "✅ " : ""}${tr(user, "movieCategoryAmateur")}`, callback_data: "moviecat:set:amateur" }],
-        [{ text: `${current === "professional" ? "✅ " : ""}${tr(user, "movieCategoryProfessional")}`, callback_data: "moviecat:set:professional" }]
-      ]
-    }
+    reply_markup: { inline_keyboard: rows }
   });
 }
 
@@ -1773,8 +1854,18 @@ async function handleMovieCategoryCallback(env, callback, ctx) {
     await showMovieCategoryPicker(env, chatId, user);
     return;
   }
-  const category = normalizeMovieCategory(parts[2]);
-  if (!MOVIE_CATEGORIES.has(category)) {
+  if (parts[1] === "page") {
+    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
+    await showMovieCategoryPicker(env, chatId, user, Number(parts[2] || 0));
+    return;
+  }
+  const requestedCategory = String(parts[2] || "");
+  let category = MOVIE_CATEGORIES.has(requestedCategory) ? requestedCategory : null;
+  if (!category && isCustomCategoryId(requestedCategory)) {
+    const custom = await findCustomCategory(env, requestedCategory);
+    if (custom && customCategoryVisibleTo(custom, langOf(user))) category = requestedCategory;
+  }
+  if (!category) {
     await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "❌", show_alert: true });
     return;
   }
@@ -1811,8 +1902,15 @@ async function getMovieForUser(env, chatId, user, ctx) {
 
   if (await enforceMovieReceiveLimit(env, chatId, user)) return;
 
-  const selectedCategory = normalizeMovieCategory(user.movie_category);
-  if (!MOVIE_CATEGORIES.has(selectedCategory)) {
+  const selectedCategory = String(user.movie_category || "");
+  let selectedCategoryValid = MOVIE_CATEGORIES.has(selectedCategory);
+  if (!selectedCategoryValid && isCustomCategoryId(selectedCategory)) {
+    const selectedCustom = await findCustomCategory(env, selectedCategory);
+    selectedCategoryValid = Boolean(selectedCustom && customCategoryVisibleTo(selectedCustom, langOf(user)));
+  }
+  if (!selectedCategoryValid) {
+    delete user.movie_category;
+    await saveUser(env, user);
     await showMovieCategoryPicker(env, chatId, user);
     return;
   }
@@ -1830,7 +1928,7 @@ async function getMovieForUser(env, chatId, user, ctx) {
   }
 
   const allMovies = await getMovies(env);
-  const categoryMovies = allMovies.filter(movie => normalizeMovieCategory(movie.category) === selectedCategory);
+  const categoryMovies = allMovies.filter(movie => movieHasCategory(movie, selectedCategory));
   const seen = await getSeenMovieIds(env, user.id, allMovies);
   const unseen = categoryMovies.filter(movie =>
     !seen.has(String(movie.id)) &&
@@ -2199,7 +2297,9 @@ async function showAdminMovies(env, chatId, page = 0, filter = "all") {
   const safeFilter = ["all", "amateur", "professional", "uncategorized"].includes(filter) ? filter : "all";
   const movies = safeFilter === "all"
     ? allMovies
-    : allMovies.filter(movie => normalizeMovieCategory(movie.category) === safeFilter);
+    : safeFilter === "uncategorized"
+      ? allMovies.filter(movie => normalizeMovieCategory(movie.category) === "uncategorized" && !(Array.isArray(movie.categories) && movie.categories.length))
+      : allMovies.filter(movie => movieHasCategory(movie, safeFilter));
   const totalPages = Math.max(1, Math.ceil(movies.length / MOVIE_PAGE_SIZE));
   const safePage = Math.max(0, Math.min(page, totalPages - 1));
   const filterName = ({ all: "همه فیلم‌ها", amateur: "فیلم‌های آماتور", professional: "فیلم‌های حرفه‌ای", uncategorized: "فیلم‌های دسته‌بندی‌نشده" })[safeFilter];
@@ -2225,16 +2325,20 @@ async function showAdminMovie(env, callback, movieId, page, answerCallback = tru
   if (answerCallback) await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
   const adminUser = await ensureUser(env, callback.from);
   const caption = await buildMovieCaption(env, movie, adminUser, { includeDeleteNotice: false });
+  const assignedCustom = await getCustomCategories(env);
+  const assignedLabels = assignedCustom.filter(item => movieHasCategory(movie, item.id)).map(item => customCategoryLabel(item, "fa"));
+  const assignedBuiltins = ["amateur", "professional"].filter(item => movieHasCategory(movie, item)).map(adminMovieCategoryLabel);
   await telegram(env, "sendMessage", {
     chat_id: callback.message.chat.id,
-    text: `📂 دسته فعلی فیلم: ${adminMovieCategoryLabel(normalizeMovieCategory(movie.category))}`
+    text: `📂 دسته‌های این فیلم: ${[...assignedBuiltins, ...assignedLabels].join("، ") || "⚪ بدون دسته"}`
   });
   await sendRawMovie(env, callback.message.chat.id, { ...movie, caption }, {
     inline_keyboard: [
       [
-        { text: `${movie.category === "amateur" ? "✅ " : ""}🎞 آماتور`, callback_data: `adminmovie:category:${movie.id}:amateur:${page}` },
-        { text: `${movie.category === "professional" ? "✅ " : ""}🎬 حرفه‌ای`, callback_data: `adminmovie:category:${movie.id}:professional:${page}` }
+        { text: `${movieHasCategory(movie, "amateur") ? "✅ " : "▫️ "}🎞 آماتور`, callback_data: `adminmovie:category:${movie.id}:amateur:${page}` },
+        { text: `${movieHasCategory(movie, "professional") ? "✅ " : "▫️ "}🎬 حرفه‌ای`, callback_data: `adminmovie:category:${movie.id}:professional:${page}` }
       ],
+      [{ text: "📚 مدیریت همه دسته‌بندی‌ها", callback_data: `adminmovie:cats:${movie.id}:0` }],
       [{ text: "✏️ ادیت", callback_data: `adminmovie:edit:${movie.id}:${page}` }],
       [{ text: "🗑 حذف فیلم", callback_data: `adminmovie:delete:${movie.id}:${page}` }],
       [{ text: movie.featured ? "☆ حذف پیشنهادی" : "⭐ پیشنهادی", callback_data: `adminmovie:featured:${movie.id}:${page}` }],
@@ -2657,6 +2761,138 @@ async function healthCheck(env) {
   return result;
 }
 
+async function showCustomCategoryManagement(env, chatId, page = 0) {
+  const categories = await getCustomCategories(env);
+  const pageSize = 8;
+  const totalPages = Math.max(1, Math.ceil(categories.length / pageSize));
+  const safePage = Math.max(0, Math.min(Number(page) || 0, totalPages - 1));
+  const visible = categories.slice(safePage * pageSize, safePage * pageSize + pageSize);
+  const rows = [[{ text: "➕ ساخت دسته‌بندی جدید", callback_data: "admin:cat:create", style: "success" }]];
+  for (const category of visible) {
+    const scope = category.scope === "all" ? "🌐 همه زبان‌ها" : `🔤 ${LANGUAGE_OPTIONS.find(x => x.code === category.language)?.label || category.language}`;
+    const color = CATEGORY_COLORS[category.color]?.label || CATEGORY_COLORS.blue.label;
+    rows.push([
+      { text: `📂 ${customCategoryLabel(category, "fa")}`, callback_data: `admin:cat:info:${category.id}` },
+      { text: "✏️ نام", callback_data: `admin:cat:rename:${category.id}` },
+      { text: "🎨 رنگ", callback_data: `admin:cat:color:${category.id}` }
+    ]);
+    rows.push([
+      { text: scope, callback_data: `admin:cat:scope:${category.id}` },
+      { text: color, callback_data: `admin:cat:color:${category.id}` },
+      { text: "🗑 حذف", callback_data: `admin:cat:delete:${category.id}`, style: "danger" }
+    ]);
+  }
+  if (!visible.length) rows.push([{ text: "هنوز دسته‌بندی دلخواهی ساخته نشده است.", callback_data: "admin:cat:noop" }]);
+  const navigation = [];
+  if (safePage > 0) navigation.push({ text: "⬅️ قبلی", callback_data: `admin:cat:list:${safePage - 1}` });
+  if (safePage < totalPages - 1) navigation.push({ text: "بعدی ➡️", callback_data: `admin:cat:list:${safePage + 1}` });
+  if (navigation.length) rows.push(navigation);
+  rows.push([{ text: "🔙 پنل مدیریت", callback_data: "admin:panel" }]);
+  await telegram(env, "sendMessage", {
+    chat_id: chatId,
+    text: `📂 مدیریت دسته‌بندی‌های دلخواه\n\nتعداد دسته‌ها: ${categories.length}\nصفحه ${safePage + 1} از ${totalPages}\n\nهر دسته می‌تواند عمومی یا مخصوص یک زبان باشد. هر فیلم هم می‌تواند هم‌زمان در چند دسته قرار بگیرد.`,
+    reply_markup: { inline_keyboard: rows }
+  });
+}
+
+async function showCategoryScopePicker(env, chatId, categoryId, mode = "create") {
+  const prefix = mode === "create" ? "admin:cat:create_scope" : "admin:cat:scope_set";
+  await telegram(env, "sendMessage", {
+    chat_id: chatId,
+    text: "🌐 این دسته‌بندی برای چه کسانی نمایش داده شود؟",
+    reply_markup: {
+      inline_keyboard: [
+        [{ text: "🌐 همه زبان‌ها", callback_data: `${prefix}:${categoryId}:all`, style: "success" }],
+        [{ text: "🔤 فقط یک زبان", callback_data: `${prefix}:${categoryId}:language`, style: "primary" }],
+        [{ text: "🔙 بازگشت", callback_data: "admin:categories" }]
+      ]
+    }
+  });
+}
+
+async function showCategoryLanguagePicker(env, chatId, categoryId, mode = "create") {
+  const rows = [];
+  for (let i = 0; i < LANGUAGE_OPTIONS.length; i += 3) {
+    rows.push(LANGUAGE_OPTIONS.slice(i, i + 3).map(item => ({
+      text: item.label,
+      callback_data: mode === "create"
+        ? `admin:cat:create_lang:${categoryId}:${item.code}`
+        : `admin:cat:scope_lang:${categoryId}:${item.code}`
+    })));
+  }
+  rows.push([{ text: "🔙 بازگشت", callback_data: "admin:categories" }]);
+  await telegram(env, "sendMessage", {
+    chat_id: chatId,
+    text: "🔤 زبان اختصاصی این دسته‌بندی را انتخاب کنید:",
+    reply_markup: { inline_keyboard: rows }
+  });
+}
+
+async function showCategoryColorPicker(env, chatId, categoryId, mode = "create") {
+  const prefix = mode === "create" ? "admin:cat:create_color" : "admin:cat:setcolor";
+  await telegram(env, "sendMessage", {
+    chat_id: chatId,
+    text: "🎨 رنگ دکمه را انتخاب کنید:",
+    reply_markup: {
+      inline_keyboard: [[
+        { text: "🔵 آبی", callback_data: `${prefix}:${categoryId}:blue`, style: "primary" },
+        { text: "🟢 سبز", callback_data: `${prefix}:${categoryId}:green`, style: "success" },
+        { text: "🔴 قرمز", callback_data: `${prefix}:${categoryId}:red`, style: "danger" }
+      ]]
+    }
+  });
+}
+
+async function showMovieExtraCategories(env, chatId, movieId, page = 0) {
+  const movie = await findMovie(env, movieId);
+  if (!movie) {
+    await telegram(env, "sendMessage", { chat_id: chatId, text: "❌ فیلم پیدا نشد." });
+    return;
+  }
+  const categories = await getCustomCategories(env);
+  const pageSize = 12;
+  const totalPages = Math.max(1, Math.ceil(categories.length / pageSize));
+  const safePage = Math.max(0, Math.min(Number(page) || 0, totalPages - 1));
+  const visible = categories.slice(safePage * pageSize, safePage * pageSize + pageSize);
+  const rows = [
+    [{ text: `${movieHasCategory(movie, "amateur") ? "✅ " : "▫️ "}🎞 آماتور`, callback_data: `adminmovie:togglecat:${movieId}:amateur:${safePage}`, style: "primary" }],
+    [{ text: `${movieHasCategory(movie, "professional") ? "✅ " : "▫️ "}🎬 حرفه‌ای`, callback_data: `adminmovie:togglecat:${movieId}:professional:${safePage}`, style: "primary" }]
+  ];
+  for (const category of visible) {
+    rows.push([{ text: `${movieHasCategory(movie, category.id) ? "✅ " : "▫️ "}${customCategoryLabel(category, "fa")}`, callback_data: `adminmovie:togglecat:${movieId}:${category.id}:${safePage}`, style: categoryColorStyle(category.color) }]);
+  }
+  const nav = [];
+  if (safePage > 0) nav.push({ text: "⬅️ قبلی", callback_data: `adminmovie:cats:${movieId}:${safePage - 1}` });
+  if (safePage < totalPages - 1) nav.push({ text: "بعدی ➡️", callback_data: `adminmovie:cats:${movieId}:${safePage + 1}` });
+  if (nav.length) rows.push(nav);
+  rows.push([{ text: "🔙 بازگشت به فیلم", callback_data: `adminmovie:view:${movieId}:0` }]);
+  await telegram(env, "sendMessage", {
+    chat_id: chatId,
+    text: `📚 دسته‌بندی‌های فیلم ${movieId}\n\nدکمه‌های دارای ✅ به این فیلم اختصاص دارند. با زدن هر دسته، آن را اضافه یا حذف می‌کنید.\nصفحه ${safePage + 1} از ${totalPages}`,
+    reply_markup: { inline_keyboard: rows }
+  });
+}
+
+async function updateMovieCategoryToggle(env, callback, movieId, categoryId, page = 0) {
+  const movies = await getMovies(env);
+  const movie = movies.find(item => String(item.id) === String(movieId));
+  if (!movie) {
+    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "❌ فیلم پیدا نشد.", show_alert: true });
+    return;
+  }
+  const builtIn = MOVIE_CATEGORIES.has(String(categoryId));
+  const custom = isCustomCategoryId(categoryId) ? await findCustomCategory(env, categoryId) : null;
+  if (!builtIn && !custom) {
+    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "❌ دسته پیدا نشد.", show_alert: true });
+    return;
+  }
+  const added = toggleMovieCategory(movie, categoryId);
+  await saveMovies(env, movies);
+  await logAction(env, callback.from.id, added ? "movie_category_added" : "movie_category_removed", { movie_id: movieId, category: categoryId });
+  await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: added ? "✅ دسته اضافه شد" : "✅ دسته حذف شد" });
+  await showMovieExtraCategories(env, callback.message.chat.id, movieId, page);
+}
+
 async function showAdminPanel(env, chatId, user) {
   if (!(await isAnyAdmin(env, user.id))) {
     await telegram(env, "sendMessage", { chat_id: chatId, text: tr(user, "denied") });
@@ -2682,6 +2918,7 @@ async function showAdminPanel(env, chatId, user) {
       { text: tr(user, "adminMoviesButton"), callback_data: "admin:movies" },
       { text: tr(user, "adminPendingButton"), callback_data: "admin:pending" }
     ],
+    [{ text: "📂 مدیریت دسته‌بندی‌ها", callback_data: "admin:categories" }],
     [
       { text: tr(user, "adminUsersButton"), callback_data: "admin:users" },
       { text: tr(user, "adminStatsButton"), callback_data: "admin:stats" }
@@ -3263,52 +3500,758 @@ const GROUP_MENU_COMMANDS = [
   { command: "help", description: "Show the English user guide" }
 ];
 
-const HELP_GUIDE_EN = `🆘 SUPER MAN — USER GUIDE
+const HELP_GUIDES = {
+  fa: `🆘 راهنمای ربات SUPER MAN
 
-🌐 LANGUAGE
-Use /start in a private chat, then choose one of the 24 available languages. To change it later, open the main menu and choose Change Language.
+🌐 زبان: هنگام /start یکی از ۲۴ زبان را انتخاب کنید. برای تغییر زبان، از منوی اصلی گزینه «زبان» را بزنید.
 
-🔒 CHANNEL MEMBERSHIP
-Join the required channel @Super_Pump2 and press Check Membership when the bot asks you to do so.
+🔒 عضویت کانال: ابتدا عضو کانال @Super_Pump2 شوید و سپس «بررسی عضویت» را بزنید.
 
-🎬 GET A MOVIE
-In a private chat, choose Get Movie. In a group, use /get or tap Get a Movie in the group menu. The bot sends an available movie. Movie messages are automatically removed after 40 seconds; save or forward them before the timer ends. Use the resend button to request a movie again.
+🎬 دریافت فیلم: در گفت‌وگوی خصوصی گزینه «فیلم» را انتخاب کنید. در گروه از /get استفاده کنید. هر فیلم پس از ۴۰ ثانیه به‌طور خودکار حذف می‌شود؛ پیش از پایان زمان آن را ذخیره یا برای خودتان ارسال کنید.
 
-📤 SUBMIT A MOVIE
-In a private chat, choose Send Movie and then send a video (or a video document). In a group, use /submit first and then send the video in the group. Submissions are reviewed by the moderation team before they can be added to the archive. Use /cancel to stop a submission.
+📤 ارسال فیلم: از منوی اصلی «ارسال» را بزنید و ویدئو را بفرستید. فیلم پس از بررسی مدیران به آرشیو اضافه می‌شود. در گروه ابتدا /submit را بفرستید. برای لغو /cancel را ارسال کنید.
 
-📝 REQUEST A MOVIE
-Open Other Features → Request Movie and send the movie title. Users can vote on requests; duplicate votes are not counted.
+📝 درخواست فیلم: از «امکانات دیگر» گزینه «درخواست فیلم» را انتخاب کنید و نام فیلم را بفرستید. کاربران می‌توانند به درخواست‌ها رأی بدهند.
 
-❤️ FAVORITES, RATINGS AND REPORTS
-Use the buttons below a movie to save or remove it from Favorites, rate it, or report a problem. Open Favorites from the main menu or Other Features.
+❤️ علاقه‌مندی، امتیاز و گزارش: دکمه‌های زیر هر فیلم برای افزودن به علاقه‌مندی‌ها، ثبت امتیاز یا گزارش مشکل هستند.
 
-👥 INVITE FRIENDS
-Open Other Features → Invite Friends and share your personal invitation link. The bot tracks successful invitations and displays your count.
+👥 دعوت دوستان: از «امکانات دیگر» گزینه دعوت را باز کنید و لینک اختصاصی خود را به اشتراک بگذارید.
 
-📢 ADVERTISEMENTS
-Use Other Features → Advertise to submit an advertisement. It is reviewed by the admins before publication.
+📢 تبلیغات: از «امکانات دیگر» گزینه تبلیغات را انتخاب کنید. تبلیغ پیش از انتشار توسط مدیران بررسی می‌شود.
 
-👑 ADMIN ACCESS
-Send the word admin in a private chat to request admin access. A main admin reviews the request. Simple admins can review pending movies and view movie requests; main admins have full access.
+👑 مدیران: برای درخواست دسترسی مدیر، در گفت‌وگوی خصوصی کلمه admin را بفرستید. مدیر اصلی درخواست را بررسی می‌کند.
 
-👥 GROUP COMMANDS
-/start or /menu — show the group menu
-/get — send a movie to the group
-/submit — start a movie submission in the group
-/cancel — cancel the current group submission
+👥 دستورهای گروه:
+/start یا /menu — نمایش منو
+/get — دریافت فیلم
+/submit — شروع ارسال فیلم
+/cancel — لغو ارسال
+/help — نمایش راهنما
+
+برای دریافت ویدئوهای ارسالی در گروه، ربات باید امکان دریافت پیام‌های رسانه‌ای را داشته باشد. اگر ویدئو پس از /submit به ربات نمی‌رسد، تنظیمات Group Privacy را در BotFather بررسی کنید.
+
+🎨 استیکر بخش‌ها: مدیر اصلی می‌تواند با دستور /setsticker و نام بخش، استیکر آن بخش را تنظیم کند؛ سپس استیکر را در پیام بعدی بفرستد. مثال: /setsticker get_movie.`,
+  en: `🆘 SUPER MAN — USER GUIDE
+
+🌐 Language: Use /start in a private chat and choose one of the 24 languages. To change it later, choose Language in the main menu.
+
+🔒 Channel membership: Join @Super_Pump2 first, then press Check Membership.
+
+🎬 Get a movie: In a private chat, choose Movie. In a group, use /get. Each movie message is automatically deleted after 40 seconds, so save or forward it before the timer ends.
+
+📤 Submit a movie: Choose Send in the main menu and send a video. Admins review submissions before adding them to the archive. In a group, use /submit first. Send /cancel to stop.
+
+📝 Request a movie: Open Other Features → Request Movie and send the title. Users can vote on requests.
+
+❤️ Favorites, ratings and reports: Use the buttons below a movie to save it to Favorites, rate it or report a problem.
+
+👥 Invite friends: Open Other Features → Invite Friends and share your personal link.
+
+📢 Advertisements: Open Other Features → Advertise. Admins review advertisements before publication.
+
+👑 Admin access: Send the word admin in a private chat to request access. A main admin reviews the request.
+
+👥 Group commands:
+/start or /menu — show the menu
+/get — get a movie
+/submit — start a movie submission
+/cancel — cancel a submission
 /help — show this guide
 
-For group video submissions, Telegram must deliver media messages to the bot. If videos sent after /submit are not received, ask a group owner to make the bot an administrator or disable Group Privacy for the bot in BotFather. The submitted video is visible in the group while it is being sent.
+For group video submissions, Telegram must deliver media messages to the bot. If videos sent after /submit are not received, check the bot's Group Privacy setting in BotFather.
 
-🎨 SECTION STICKERS (MAIN ADMINS)
-To set a sticker, send /setsticker followed by a section key, then send the sticker in the next message. Example: /setsticker get_movie. Supported keys: menu, get_movie, submit_movie, request_movie, favorites, invite, language, admin, help and other management sections.`;
+🎨 Section stickers: A main admin can send /setsticker followed by a section key, then send the sticker in the next message. Example: /setsticker get_movie.`,
+  es: `🆘 SUPER MAN — GUÍA DEL USUARIO
+
+🌐 Idioma: Envía /start en un chat privado y elige uno de los 24 idiomas. Para cambiarlo, selecciona Idioma en el menú principal.
+
+🔒 Canal: Únete primero a @Super_Pump2 y pulsa Comprobar membresía.
+
+🎬 Recibir una película: En privado, elige Película. En un grupo, usa /get. Cada mensaje de película se elimina automáticamente después de 40 segundos; guárdalo o reenvíalo antes de que termine el tiempo.
+
+📤 Enviar una película: Elige Enviar en el menú y envía un vídeo. Los administradores revisan los envíos antes de añadirlos al archivo. En un grupo, usa /submit primero. Envía /cancel para cancelar.
+
+📝 Solicitar una película: Abre Otras funciones → Solicitar película y envía el título. Los usuarios pueden votar las solicitudes.
+
+❤️ Favoritos, valoraciones e informes: Usa los botones debajo de cada película para guardarla, valorarla o informar de un problema.
+
+👥 Invitar amigos: Abre Otras funciones → Invitar amigos y comparte tu enlace personal.
+
+📢 Anuncios: Abre Otras funciones → Anunciar. Los administradores revisan los anuncios antes de publicarlos.
+
+👑 Acceso de administrador: Envía admin en un chat privado para solicitar acceso. Un administrador principal revisará la solicitud.
+
+👥 Comandos de grupo:
+/start o /menu — mostrar el menú
+/get — recibir una película
+/submit — iniciar un envío
+/cancel — cancelar el envío
+/help — mostrar esta guía
+
+Para recibir vídeos enviados en grupos, Telegram debe entregar los mensajes multimedia al bot. Si no recibe vídeos después de /submit, revisa Group Privacy en BotFather.
+
+🎨 Pegatinas de sección: Un administrador principal puede enviar /setsticker seguido de la clave de una sección y después enviar la pegatina. Ejemplo: /setsticker get_movie.`,
+  tr: `🆘 SUPER MAN — KULLANICI REHBERİ
+
+🌐 Dil: Özel sohbette /start gönderin ve 24 dilden birini seçin. Dili değiştirmek için ana menüden Dil seçeneğini açın.
+
+🔒 Kanal üyeliği: Önce @Super_Pump2 kanalına katılın, ardından Üyeliği Kontrol Et düğmesine basın.
+
+🎬 Film al: Özel sohbette Film seçeneğini kullanın. Grupta /get komutunu gönderin. Film mesajı 40 saniye sonra otomatik silinir; süre dolmadan kaydedin veya iletin.
+
+📤 Film gönder: Ana menüden Gönder seçeneğini açıp video yollayın. Yöneticiler videoyu arşive eklemeden önce inceler. Grupta önce /submit gönderin. İptal etmek için /cancel yazın.
+
+📝 Film iste: Diğer Özellikler → Film İste bölümünü açıp film adını gönderin. Kullanıcılar isteklere oy verebilir.
+
+❤️ Favoriler, puanlama ve bildirim: Film altındaki düğmelerle filmi favorilere ekleyin, puan verin veya sorun bildirin.
+
+👥 Arkadaş daveti: Diğer Özellikler → Arkadaşlarını Davet Et bölümünden kişisel bağlantınızı paylaşın.
+
+📢 Reklamlar: Diğer Özellikler → Reklam bölümünden gönderin. Yayından önce yöneticiler inceler.
+
+👑 Yönetici erişimi: Özel sohbette admin yazarak erişim isteyin. Ana yönetici isteği inceler.
+
+👥 Grup komutları:
+/start veya /menu — menüyü göster
+/get — film al
+/submit — film gönderimini başlat
+/cancel — gönderimi iptal et
+/help — bu rehberi göster
+
+Grupta video gönderimi için Telegram'ın medya mesajlarını bota iletmesi gerekir. /submit sonrasında video ulaşmıyorsa BotFather'daki Group Privacy ayarını kontrol edin.
+
+🎨 Bölüm çıkartmaları: Ana yönetici /setsticker ve bölüm anahtarını gönderip ardından çıkartmayı gönderebilir. Örnek: /setsticker get_movie.`,
+  ar: `🆘 SUPER MAN — دليل المستخدم
+
+🌐 اللغة: أرسل /start في محادثة خاصة واختر إحدى اللغات الـ24. لتغيير اللغة، اختر اللغة من القائمة الرئيسية.
+
+🔒 عضوية القناة: انضم أولاً إلى @Super_Pump2 ثم اضغط على التحقق من العضوية.
+
+🎬 الحصول على فيلم: في المحادثة الخاصة اختر فيلم. وفي المجموعة أرسل /get. تُحذف رسالة الفيلم تلقائياً بعد 40 ثانية؛ احفظها أو أعد توجيهها قبل انتهاء الوقت.
+
+📤 إرسال فيلم: اختر إرسال من القائمة وأرسل فيديو. يراجع المشرفون المشاركات قبل إضافتها إلى الأرشيف. في المجموعة أرسل /submit أولاً. للإلغاء أرسل /cancel.
+
+📝 طلب فيلم: افتح ميزات أخرى ← طلب فيلم وأرسل الاسم. يمكن للمستخدمين التصويت على الطلبات.
+
+❤️ المفضلة والتقييم والبلاغات: استخدم الأزرار أسفل الفيلم لحفظه في المفضلة أو تقييمه أو الإبلاغ عن مشكلة.
+
+👥 دعوة الأصدقاء: افتح ميزات أخرى ← دعوة الأصدقاء وشارك رابطك الشخصي.
+
+📢 الإعلانات: افتح ميزات أخرى ← إعلان. يراجع المشرفون الإعلان قبل نشره.
+
+👑 صلاحيات المشرف: أرسل admin في محادثة خاصة لطلب الصلاحية. يراجع المشرف الرئيسي الطلب.
+
+👥 أوامر المجموعة:
+/start أو /menu — عرض القائمة
+/get — الحصول على فيلم
+/submit — بدء إرسال فيلم
+/cancel — إلغاء الإرسال
+/help — عرض هذا الدليل
+
+لاستلام الفيديوهات في المجموعات، يجب أن تصل رسائل الوسائط إلى البوت. إذا لم تصل الفيديوهات بعد /submit، تحقق من إعداد Group Privacy في BotFather.
+
+🎨 ملصقات الأقسام: يمكن للمشرف الرئيسي إرسال /setsticker متبوعاً بمفتاح القسم، ثم إرسال الملصق في الرسالة التالية. مثال: /setsticker get_movie.`,
+  ru: `🆘 SUPER MAN — РУКОВОДСТВО ПОЛЬЗОВАТЕЛЯ
+
+🌐 Язык: Отправьте /start в личном чате и выберите один из 24 языков. Чтобы изменить язык, откройте пункт «Язык» в главном меню.
+
+🔒 Подписка на канал: Сначала подпишитесь на @Super_Pump2, затем нажмите «Проверить подписку».
+
+🎬 Получить фильм: В личном чате выберите «Фильм». В группе отправьте /get. Сообщение с фильмом автоматически удаляется через 40 секунд — сохраните или перешлите его заранее.
+
+📤 Отправить фильм: Выберите «Отправить» в главном меню и пришлите видео. Перед добавлением в архив администраторы проверяют материалы. В группе сначала отправьте /submit. Для отмены отправьте /cancel.
+
+📝 Запросить фильм: Откройте «Другие функции» → «Запрос фильма» и отправьте название. Пользователи могут голосовать за запросы.
+
+❤️ Избранное, оценки и жалобы: Используйте кнопки под фильмом, чтобы сохранить его, поставить оценку или сообщить о проблеме.
+
+👥 Пригласить друзей: Откройте «Другие функции» → «Пригласить друзей» и поделитесь личной ссылкой.
+
+📢 Реклама: Откройте «Другие функции» → «Реклама». Перед публикацией объявление проверяют администраторы.
+
+👑 Доступ администратора: Отправьте admin в личном чате, чтобы запросить доступ. Запрос проверит главный администратор.
+
+👥 Команды группы:
+/start или /menu — показать меню
+/get — получить фильм
+/submit — начать отправку фильма
+/cancel — отменить отправку
+/help — показать эту справку
+
+Чтобы бот получал видео в группах, Telegram должен передавать ему медиа-сообщения. Если после /submit видео не приходит, проверьте Group Privacy в BotFather.
+
+🎨 Стикеры разделов: Главный администратор отправляет /setsticker и ключ раздела, затем отправляет стикер следующим сообщением. Пример: /setsticker get_movie.`,
+  fr: `🆘 SUPER MAN — GUIDE UTILISATEUR
+
+🌐 Langue : Envoyez /start dans une conversation privée et choisissez l'une des 24 langues. Pour changer de langue, ouvrez Langue dans le menu principal.
+
+🔒 Abonnement : Rejoignez d'abord @Super_Pump2, puis appuyez sur Vérifier l'adhésion.
+
+🎬 Recevoir un film : En privé, choisissez Film. Dans un groupe, utilisez /get. Le message du film est supprimé automatiquement après 40 secondes ; enregistrez-le ou transférez-le avant la fin du délai.
+
+📤 Envoyer un film : Choisissez Envoyer dans le menu et envoyez une vidéo. Les administrateurs vérifient les envois avant leur ajout à l'archive. Dans un groupe, envoyez d'abord /submit. Envoyez /cancel pour annuler.
+
+📝 Demander un film : Ouvrez Autres fonctions → Demander un film et envoyez le titre. Les utilisateurs peuvent voter pour les demandes.
+
+❤️ Favoris, notes et signalements : Utilisez les boutons sous le film pour l'ajouter aux favoris, le noter ou signaler un problème.
+
+👥 Inviter des amis : Ouvrez Autres fonctions → Inviter des amis et partagez votre lien personnel.
+
+📢 Publicités : Ouvrez Autres fonctions → Publicité. Les administrateurs vérifient les annonces avant publication.
+
+👑 Accès administrateur : Envoyez admin dans une conversation privée pour demander l'accès. Un administrateur principal examine la demande.
+
+👥 Commandes de groupe :
+/start ou /menu — afficher le menu
+/get — recevoir un film
+/submit — commencer un envoi
+/cancel — annuler l'envoi
+/help — afficher ce guide
+
+Pour recevoir des vidéos dans les groupes, Telegram doit transmettre les médias au bot. Si les vidéos envoyées après /submit ne sont pas reçues, vérifiez Group Privacy dans BotFather.
+
+🎨 Autocollants de section : Un administrateur principal envoie /setsticker suivi d'une clé de section, puis l'autocollant dans le message suivant. Exemple : /setsticker get_movie.`,
+  de: `🆘 SUPER MAN — BENUTZERHANDBUCH
+
+🌐 Sprache: Sende /start in einem privaten Chat und wähle eine der 24 Sprachen. Zum Ändern wähle Sprache im Hauptmenü.
+
+🔒 Kanalmitgliedschaft: Tritt zuerst @Super_Pump2 bei und drücke anschließend Mitgliedschaft prüfen.
+
+🎬 Film erhalten: Wähle im privaten Chat Film. In einer Gruppe verwende /get. Die Filmnachricht wird nach 40 Sekunden automatisch gelöscht. Speichere oder leite sie vorher weiter.
+
+📤 Film senden: Wähle im Hauptmenü Senden und schicke ein Video. Administratoren prüfen Einsendungen vor der Aufnahme ins Archiv. Sende in einer Gruppe zuerst /submit. Mit /cancel kannst du abbrechen.
+
+📝 Film anfordern: Öffne Weitere Funktionen → Film anfordern und sende den Titel. Nutzer können über Anfragen abstimmen.
+
+❤️ Favoriten, Bewertungen und Meldungen: Mit den Schaltflächen unter einem Film kannst du ihn speichern, bewerten oder ein Problem melden.
+
+👥 Freunde einladen: Öffne Weitere Funktionen → Freunde einladen und teile deinen persönlichen Link.
+
+📢 Werbung: Öffne Weitere Funktionen → Werbung. Administratoren prüfen Anzeigen vor der Veröffentlichung.
+
+👑 Adminzugang: Sende admin in einem privaten Chat, um Zugang anzufragen. Ein Hauptadministrator prüft die Anfrage.
+
+👥 Gruppenbefehle:
+/start oder /menu — Menü anzeigen
+/get — Film erhalten
+/submit — Filmeinreichung starten
+/cancel — Einsendung abbrechen
+/help — diese Anleitung anzeigen
+
+Damit Videos in Gruppen beim Bot ankommen, muss Telegram Mediennachrichten an den Bot weiterleiten. Wenn nach /submit keine Videos ankommen, prüfe Group Privacy in BotFather.
+
+🎨 Bereichs-Sticker: Ein Hauptadministrator sendet /setsticker mit einem Bereichsschlüssel und anschließend den Sticker. Beispiel: /setsticker get_movie.`,
+  nl: `🆘 SUPER MAN — GEBRUIKERSHANDLEIDING
+
+🌐 Taal: Stuur /start in een privéchat en kies een van de 24 talen. Om de taal te wijzigen, kies Taal in het hoofdmenu.
+
+🔒 Kanaallidmaatschap: Word eerst lid van @Super_Pump2 en druk daarna op Lidmaatschap controleren.
+
+🎬 Film ontvangen: Kies Film in een privéchat. Gebruik /get in een groep. Het filmbericht wordt na 40 seconden automatisch verwijderd; sla het op of stuur het door voordat de tijd om is.
+
+📤 Film sturen: Kies Verzenden in het hoofdmenu en stuur een video. Beheerders controleren inzendingen voordat ze aan het archief worden toegevoegd. Stuur in een groep eerst /submit. Stuur /cancel om te stoppen.
+
+📝 Film aanvragen: Open Overige functies → Film aanvragen en stuur de titel. Gebruikers kunnen op aanvragen stemmen.
+
+❤️ Favorieten, beoordelingen en meldingen: Gebruik de knoppen onder een film om deze op te slaan, te beoordelen of een probleem te melden.
+
+👥 Vrienden uitnodigen: Open Overige functies → Vrienden uitnodigen en deel je persoonlijke link.
+
+📢 Advertenties: Open Overige functies → Adverteren. Beheerders controleren advertenties vóór publicatie.
+
+👑 Beheerderstoegang: Stuur admin in een privéchat om toegang aan te vragen. Een hoofdbeheerder beoordeelt het verzoek.
+
+👥 Groepsopdrachten:
+/start of /menu — menu tonen
+/get — film ontvangen
+/submit — inzending starten
+/cancel — inzending annuleren
+/help — deze handleiding tonen
+
+Om video's in groepen te ontvangen, moet Telegram mediaberichten aan de bot doorgeven. Als video's na /submit niet aankomen, controleer Group Privacy in BotFather.
+
+🎨 Sectiestickers: Een hoofdbeheerder stuurt /setsticker met een sectiesleutel en stuurt daarna de sticker. Voorbeeld: /setsticker get_movie.`,
+  zh: `🆘 SUPER MAN — 用户指南
+
+🌐 语言：在私聊中发送 /start，并选择 24 种语言之一。以后可在主菜单中选择“语言”进行更改。
+
+🔒 频道成员资格：先加入 @Super_Pump2，然后点击“检查成员资格”。
+
+🎬 获取电影：私聊中选择“电影”；群组中发送 /get。电影消息会在 40 秒后自动删除，请在计时结束前保存或转发。
+
+📤 提交电影：在主菜单选择“发送”，然后发送视频。管理员审核后才会将其加入档案。群组中先发送 /submit。发送 /cancel 可取消。
+
+📝 请求电影：打开“其他功能”→“请求电影”，发送电影名称。用户可以为请求投票。
+
+❤️ 收藏、评分和举报：使用电影下方的按钮收藏、评分或报告问题。
+
+👥 邀请朋友：打开“其他功能”→“邀请朋友”，分享你的专属链接。
+
+📢 广告：打开“其他功能”→“广告”。广告发布前由管理员审核。
+
+👑 管理员权限：在私聊中发送 admin 申请权限，由主管理员审核。
+
+👥 群组命令：
+/start 或 /menu — 显示菜单
+/get — 获取电影
+/submit — 开始提交电影
+/cancel — 取消提交
+/help — 显示本指南
+
+要在群组中接收视频，Telegram 必须把媒体消息发送给机器人。如果 /submit 后机器人收不到视频，请检查 BotFather 中的 Group Privacy 设置。
+
+🎨 栏目贴纸：主管理员发送 /setsticker 和栏目键，然后在下一条消息中发送贴纸。例如：/setsticker get_movie。`,
+  ko: `🆘 SUPER MAN — 사용자 안내
+
+🌐 언어: 비공개 채팅에서 /start를 보내고 24개 언어 중 하나를 선택하세요. 나중에 변경하려면 메인 메뉴에서 언어를 선택하세요.
+
+🔒 채널 가입: 먼저 @Super_Pump2에 가입한 다음 가입 확인을 누르세요.
+
+🎬 영화 받기: 비공개 채팅에서는 영화를 선택하고, 그룹에서는 /get을 사용하세요. 영화 메시지는 40초 후 자동 삭제되므로 시간이 끝나기 전에 저장하거나 전달하세요.
+
+📤 영화 제출: 메인 메뉴에서 보내기를 선택하고 동영상을 보내세요. 관리자가 검토한 뒤 보관함에 추가합니다. 그룹에서는 먼저 /submit을 보내세요. 취소하려면 /cancel을 보내세요.
+
+📝 영화 요청: 기타 기능 → 영화 요청을 열고 제목을 보내세요. 사용자는 요청에 투표할 수 있습니다.
+
+❤️ 즐겨찾기, 평점 및 신고: 영화 아래 버튼으로 저장, 평점 등록 또는 문제 신고를 할 수 있습니다.
+
+👥 친구 초대: 기타 기능 → 친구 초대에서 개인 링크를 공유하세요.
+
+📢 광고: 기타 기능 → 광고를 선택하세요. 게시 전에 관리자가 검토합니다.
+
+👑 관리자 권한: 비공개 채팅에서 admin을 보내 권한을 요청하세요. 최고 관리자가 요청을 검토합니다.
+
+👥 그룹 명령:
+/start 또는 /menu — 메뉴 표시
+/get — 영화 받기
+/submit — 영화 제출 시작
+/cancel — 제출 취소
+/help — 이 안내 표시
+
+그룹에서 동영상을 받으려면 Telegram이 미디어 메시지를 봇에 전달해야 합니다. /submit 후 동영상이 오지 않으면 BotFather의 Group Privacy 설정을 확인하세요.
+
+🎨 섹션 스티커: 최고 관리자는 /setsticker와 섹션 키를 보낸 뒤 다음 메시지로 스티커를 보낼 수 있습니다. 예: /setsticker get_movie.`,
+  ja: `🆘 SUPER MAN — ユーザーガイド
+
+🌐 言語：個人チャットで /start を送信し、24 言語から選択してください。後で変更するにはメインメニューの「言語」を選びます。
+
+🔒 チャンネル参加：先に @Super_Pump2 に参加し、「メンバーシップを確認」を押してください。
+
+🎬 映画を受け取る：個人チャットでは「映画」を選択し、グループでは /get を送信します。映画のメッセージは 40 秒後に自動削除されるため、時間内に保存または転送してください。
+
+📤 映画を送信：メインメニューの「送信」を選び、動画を送ってください。管理者が確認してからアーカイブに追加します。グループでは先に /submit を送信します。キャンセルするには /cancel を送信します。
+
+📝 映画をリクエスト：その他の機能 → 映画リクエストを開き、タイトルを送信します。ユーザーはリクエストに投票できます。
+
+❤️ お気に入り・評価・報告：映画の下のボタンで保存、評価、問題の報告ができます。
+
+👥 友達を招待：その他の機能 → 友達を招待から個人リンクを共有します。
+
+📢 広告：その他の機能 → 広告を選択します。公開前に管理者が確認します。
+
+👑 管理者アクセス：個人チャットで admin と送信して申請します。メイン管理者が確認します。
+
+👥 グループコマンド：
+/start または /menu — メニュー表示
+/get — 映画を受け取る
+/submit — 映画送信を開始
+/cancel — 送信をキャンセル
+/help — このガイドを表示
+
+グループで動画を受信するには、Telegram からボットへメディアメッセージが届く必要があります。/submit の後に動画が届かない場合は、BotFather の Group Privacy を確認してください。
+
+🎨 セクションステッカー：メイン管理者は /setsticker とセクションキーを送信し、次のメッセージでステッカーを送れます。例：/setsticker get_movie。`,
+  hi: `🆘 SUPER MAN — उपयोगकर्ता मार्गदर्शिका
+
+🌐 भाषा: निजी चैट में /start भेजें और 24 भाषाओं में से एक चुनें। बाद में बदलने के लिए मुख्य मेनू में भाषा चुनें।
+
+🔒 चैनल सदस्यता: पहले @Super_Pump2 से जुड़ें, फिर सदस्यता जाँचें दबाएँ।
+
+🎬 फ़िल्म प्राप्त करें: निजी चैट में फ़िल्म चुनें। समूह में /get भेजें। फ़िल्म संदेश 40 सेकंड बाद अपने-आप हट जाता है; समय समाप्त होने से पहले उसे सहेजें या आगे भेजें।
+
+📤 फ़िल्म भेजें: मुख्य मेनू में भेजें चुनें और वीडियो भेजें। संग्रह में जोड़ने से पहले व्यवस्थापक उसकी समीक्षा करते हैं। समूह में पहले /submit भेजें। रद्द करने के लिए /cancel भेजें।
+
+📝 फ़िल्म अनुरोध: अन्य सुविधाएँ → फ़िल्म अनुरोध खोलें और शीर्षक भेजें। उपयोगकर्ता अनुरोधों पर वोट कर सकते हैं।
+
+❤️ पसंदीदा, रेटिंग और रिपोर्ट: फ़िल्म के नीचे दिए बटनों से उसे सहेजें, रेटिंग दें या समस्या की रिपोर्ट करें।
+
+👥 दोस्तों को आमंत्रित करें: अन्य सुविधाएँ → दोस्तों को आमंत्रित करें खोलें और अपना व्यक्तिगत लिंक साझा करें।
+
+📢 विज्ञापन: अन्य सुविधाएँ → विज्ञापन खोलें। प्रकाशित होने से पहले व्यवस्थापक विज्ञापन की समीक्षा करते हैं।
+
+👑 व्यवस्थापक पहुँच: निजी चैट में admin भेजकर पहुँच का अनुरोध करें। मुख्य व्यवस्थापक अनुरोध की समीक्षा करेगा।
+
+👥 समूह कमांड:
+/start या /menu — मेनू दिखाएँ
+/get — फ़िल्म प्राप्त करें
+/submit — फ़िल्म भेजना शुरू करें
+/cancel — भेजना रद्द करें
+/help — यह मार्गदर्शिका दिखाएँ
+
+समूह में वीडियो पाने के लिए Telegram को मीडिया संदेश बॉट तक पहुँचाने होंगे। /submit के बाद वीडियो न मिले तो BotFather में Group Privacy सेटिंग जाँचें।
+
+🎨 सेक्शन स्टिकर: मुख्य व्यवस्थापक /setsticker के बाद सेक्शन कुंजी भेज सकता है और फिर अगले संदेश में स्टिकर भेज सकता है। उदाहरण: /setsticker get_movie.`,
+  ur: `🆘 SUPER MAN — صارف کی رہنمائی
+
+🌐 زبان: نجی چیٹ میں /start بھیجیں اور 24 زبانوں میں سے ایک منتخب کریں۔ زبان بدلنے کے لیے مرکزی مینو میں زبان کا انتخاب کریں۔
+
+🔒 چینل کی رکنیت: پہلے @Super_Pump2 میں شامل ہوں، پھر رکنیت چیک کریں دبائیں۔
+
+🎬 فلم حاصل کریں: نجی چیٹ میں فلم منتخب کریں۔ گروپ میں /get بھیجیں۔ فلم کا پیغام 40 سیکنڈ بعد خودکار طور پر حذف ہو جاتا ہے؛ وقت ختم ہونے سے پہلے اسے محفوظ یا آگے بھیج دیں۔
+
+📤 فلم بھیجیں: مرکزی مینو سے بھیجیں منتخب کریں اور ویڈیو بھیجیں۔ منتظمین آرکائیو میں شامل کرنے سے پہلے اس کا جائزہ لیتے ہیں۔ گروپ میں پہلے /submit بھیجیں۔ منسوخ کرنے کے لیے /cancel بھیجیں۔
+
+📝 فلم کی درخواست: دیگر سہولیات → فلم کی درخواست کھولیں اور نام بھیجیں۔ صارفین درخواستوں پر ووٹ دے سکتے ہیں۔
+
+❤️ پسندیدہ، درجہ بندی اور رپورٹ: فلم کے نیچے موجود بٹنوں سے اسے محفوظ کریں، درجہ دیں یا مسئلے کی اطلاع دیں۔
+
+👥 دوستوں کو مدعو کریں: دیگر سہولیات → دوستوں کو مدعو کریں کھولیں اور اپنا ذاتی لنک شیئر کریں۔
+
+📢 اشتہارات: دیگر سہولیات → اشتہار کھولیں۔ اشاعت سے پہلے منتظمین اشتہار کا جائزہ لیتے ہیں۔
+
+👑 منتظم رسائی: نجی چیٹ میں admin بھیج کر رسائی کی درخواست کریں۔ مرکزی منتظم درخواست دیکھے گا۔
+
+👥 گروپ کمانڈز:
+/start یا /menu — مینو دکھائیں
+/get — فلم حاصل کریں
+/submit — فلم بھیجنا شروع کریں
+/cancel — بھیجنا منسوخ کریں
+/help — یہ رہنما دکھائیں
+
+گروپ میں ویڈیو حاصل کرنے کے لیے Telegram کو میڈیا پیغامات بوٹ تک پہنچانے چاہئیں۔ اگر /submit کے بعد ویڈیو نہ آئے تو BotFather میں Group Privacy کی ترتیب دیکھیں۔
+
+🎨 سیکشن اسٹیکرز: مرکزی منتظم /setsticker کے بعد سیکشن کی کلید بھیج سکتا ہے، پھر اگلے پیغام میں اسٹیکر بھیجے۔ مثال: /setsticker get_movie.`,
+  id: `🆘 SUPER MAN — PANDUAN PENGGUNA
+
+🌐 Bahasa: Kirim /start di chat pribadi dan pilih salah satu dari 24 bahasa. Untuk mengubahnya, pilih Bahasa di menu utama.
+
+🔒 Keanggotaan kanal: Bergabunglah dengan @Super_Pump2 terlebih dahulu, lalu tekan Periksa Keanggotaan.
+
+🎬 Mendapatkan film: Di chat pribadi pilih Film. Di grup gunakan /get. Pesan film akan dihapus otomatis setelah 40 detik; simpan atau teruskan sebelum waktunya habis.
+
+📤 Mengirim film: Pilih Kirim di menu utama lalu kirim video. Admin meninjau kiriman sebelum menambahkannya ke arsip. Di grup, kirim /submit terlebih dahulu. Kirim /cancel untuk membatalkan.
+
+📝 Meminta film: Buka Fitur Lainnya → Minta Film dan kirim judulnya. Pengguna dapat memberikan suara pada permintaan.
+
+❤️ Favorit, penilaian, dan laporan: Gunakan tombol di bawah film untuk menyimpan, memberi nilai, atau melaporkan masalah.
+
+👥 Undang teman: Buka Fitur Lainnya → Undang Teman dan bagikan tautan pribadi Anda.
+
+📢 Iklan: Buka Fitur Lainnya → Iklan. Admin meninjau iklan sebelum diterbitkan.
+
+👑 Akses admin: Kirim admin di chat pribadi untuk meminta akses. Admin utama akan meninjau permintaan.
+
+👥 Perintah grup:
+/start atau /menu — tampilkan menu
+/get — dapatkan film
+/submit — mulai mengirim film
+/cancel — batalkan pengiriman
+/help — tampilkan panduan ini
+
+Agar video grup diterima, Telegram harus meneruskan pesan media ke bot. Jika video setelah /submit tidak diterima, periksa Group Privacy di BotFather.
+
+🎨 Stiker bagian: Admin utama mengirim /setsticker diikuti kunci bagian, lalu mengirim stiker pada pesan berikutnya. Contoh: /setsticker get_movie.`,
+  pt: `🆘 SUPER MAN — GUIA DO USUÁRIO
+
+🌐 Idioma: Envie /start em uma conversa privada e escolha um dos 24 idiomas. Para mudar depois, selecione Idioma no menu principal.
+
+🔒 Canal: Entre primeiro em @Super_Pump2 e pressione Verificar inscrição.
+
+🎬 Receber filme: No privado, escolha Filme. Em um grupo, use /get. A mensagem do filme é apagada automaticamente após 40 segundos; salve ou encaminhe antes do fim do tempo.
+
+📤 Enviar filme: Escolha Enviar no menu principal e envie um vídeo. Os administradores analisam os envios antes de adicioná-los ao arquivo. No grupo, envie /submit primeiro. Envie /cancel para cancelar.
+
+📝 Pedir filme: Abra Outros recursos → Pedir filme e envie o título. Os usuários podem votar nos pedidos.
+
+❤️ Favoritos, avaliações e denúncias: Use os botões abaixo do filme para salvar, avaliar ou relatar um problema.
+
+👥 Convidar amigos: Abra Outros recursos → Convidar amigos e compartilhe seu link pessoal.
+
+📢 Anúncios: Abra Outros recursos → Anunciar. Os administradores revisam os anúncios antes da publicação.
+
+👑 Acesso de administrador: Envie admin em uma conversa privada para solicitar acesso. Um administrador principal analisará o pedido.
+
+👥 Comandos de grupo:
+/start ou /menu — mostrar o menu
+/get — receber um filme
+/submit — iniciar envio
+/cancel — cancelar envio
+/help — mostrar este guia
+
+Para receber vídeos em grupos, o Telegram deve encaminhar mensagens de mídia ao bot. Se vídeos enviados após /submit não chegarem, verifique Group Privacy no BotFather.
+
+🎨 Figurinhas de seção: Um administrador principal envia /setsticker seguido da chave da seção e depois envia a figurinha. Exemplo: /setsticker get_movie.`,
+  it: `🆘 SUPER MAN — GUIDA UTENTE
+
+🌐 Lingua: Invia /start in una chat privata e scegli una delle 24 lingue. Per cambiarla, seleziona Lingua nel menu principale.
+
+🔒 Iscrizione al canale: Unisciti prima a @Super_Pump2 e premi Verifica iscrizione.
+
+🎬 Ricevere un film: In privato scegli Film. In un gruppo usa /get. Il messaggio del film viene eliminato automaticamente dopo 40 secondi; salvalo o inoltralo prima che scada il tempo.
+
+📤 Inviare un film: Scegli Invia nel menu principale e manda un video. Gli amministratori controllano gli invii prima di aggiungerli all'archivio. In un gruppo invia prima /submit. Invia /cancel per annullare.
+
+📝 Richiedere un film: Apri Altre funzioni → Richiedi film e invia il titolo. Gli utenti possono votare le richieste.
+
+❤️ Preferiti, valutazioni e segnalazioni: Usa i pulsanti sotto il film per salvarlo, valutarlo o segnalare un problema.
+
+👥 Invita amici: Apri Altre funzioni → Invita amici e condividi il tuo link personale.
+
+📢 Pubblicità: Apri Altre funzioni → Pubblicità. Gli amministratori controllano gli annunci prima della pubblicazione.
+
+👑 Accesso amministratore: Invia admin in una chat privata per richiedere l'accesso. Un amministratore principale esaminerà la richiesta.
+
+👥 Comandi di gruppo:
+/start o /menu — mostra il menu
+/get — ricevi un film
+/submit — avvia un invio
+/cancel — annulla l'invio
+/help — mostra questa guida
+
+Per ricevere video nei gruppi, Telegram deve inoltrare i messaggi multimediali al bot. Se i video inviati dopo /submit non arrivano, controlla Group Privacy in BotFather.
+
+🎨 Adesivi di sezione: Un amministratore principale invia /setsticker seguito dalla chiave della sezione e poi invia l'adesivo. Esempio: /setsticker get_movie.`,
+  sw: `🆘 SUPER MAN — MWONGOZO WA MTUMIAJI
+
+🌐 Lugha: Tuma /start kwenye mazungumzo ya faragha na uchague mojawapo ya lugha 24. Ili kubadilisha lugha, chagua Lugha kwenye menyu kuu.
+
+🔒 Uanachama wa chaneli: Jiunge kwanza na @Super_Pump2, kisha bonyeza Kagua Uanachama.
+
+🎬 Pokea filamu: Kwenye mazungumzo ya faragha chagua Filamu. Kwenye kikundi tumia /get. Ujumbe wa filamu utafutwa moja kwa moja baada ya sekunde 40; uhifadhi au upeleke kwa mtu mwingine kabla ya muda kuisha.
+
+📤 Tuma filamu: Chagua Tuma kwenye menyu kuu na utume video. Wasimamizi hukagua video kabla ya kuiweka kwenye jalada. Kwenye kikundi tuma /submit kwanza. Tuma /cancel ili kusitisha.
+
+📝 Omba filamu: Fungua Vipengele Vingine → Omba Filamu na utume jina. Watumiaji wanaweza kupigia kura maombi.
+
+❤️ Vipendwa, ukadiriaji na ripoti: Tumia vitufe chini ya filamu kuihifadhi, kuikadiria au kuripoti tatizo.
+
+👥 Alika marafiki: Fungua Vipengele Vingine → Alika Marafiki na ushiriki kiungo chako binafsi.
+
+📢 Matangazo: Fungua Vipengele Vingine → Tangazo. Wasimamizi hukagua matangazo kabla ya kuchapishwa.
+
+👑 Ufikiaji wa msimamizi: Tuma admin kwenye mazungumzo ya faragha kuomba ufikiaji. Msimamizi mkuu atakagua ombi.
+
+👥 Amri za kikundi:
+/start au /menu — onyesha menyu
+/get — pokea filamu
+/submit — anza kutuma filamu
+/cancel — ghairi utumaji
+/help — onyesha mwongozo huu
+
+Ili kupokea video kwenye vikundi, Telegram lazima ipeleke ujumbe wa media kwa roboti. Ikiwa video hazifiki baada ya /submit, kagua Group Privacy kwenye BotFather.
+
+🎨 Vibandiko vya sehemu: Msimamizi mkuu hutuma /setsticker pamoja na ufunguo wa sehemu, kisha hutuma kibandiko kwenye ujumbe unaofuata. Mfano: /setsticker get_movie.`,
+  am: `🆘 SUPER MAN — የተጠቃሚ መመሪያ
+
+🌐 ቋንቋ፦ በግል ውይይት /start ይላኩና ከ24 ቋንቋዎች አንዱን ይምረጡ። ለመቀየር በዋናው ምናሌ ውስጥ ቋንቋን ይምረጡ።
+
+🔒 የቻናል አባልነት፦ መጀመሪያ @Super_Pump2 ይቀላቀሉ፣ ከዚያ አባልነትን ያረጋግጡ ይጫኑ።
+
+🎬 ፊልም ይቀበሉ፦ በግል ውይይት ፊልምን ይምረጡ፤ በቡድን /get ይጠቀሙ። የፊልሙ መልዕክት ከ40 ሰከንድ በኋላ በራስ-ሰር ይሰረዛል፤ ጊዜው ከማለቁ በፊት ያስቀምጡት ወይም ያስተላልፉት።
+
+📤 ፊልም ይላኩ፦ በዋናው ምናሌ ላይ ላክን ይምረጡና ቪዲዮ ይላኩ። አስተዳዳሪዎች ወደ ማህደሩ ከመጨመራቸው በፊት ይመረምራሉ። በቡድን መጀመሪያ /submit ይላኩ። ለመሰረዝ /cancel ይላኩ።
+
+📝 ፊልም ይጠይቁ፦ ሌሎች ባህሪያት → ፊልም ጥያቄን ይክፈቱና ስሙን ይላኩ። ተጠቃሚዎች በጥያቄዎች ላይ ድምጽ መስጠት ይችላሉ።
+
+❤️ ተወዳጆች፣ ደረጃ መስጠት እና ሪፖርት፦ ከፊልሙ በታች ያሉትን አዝራሮች ይጠቀሙ።
+
+👥 ጓደኞችን ይጋብዙ፦ ሌሎች ባህሪያት → ጓደኞችን ጋብዝ በመክፈት የግል ሊንክዎን ያጋሩ።
+
+📢 ማስታወቂያ፦ ሌሎች ባህሪያት → ማስታወቂያ ይክፈቱ። ከመታተሙ በፊት ይመረመራል።
+
+👑 የአስተዳዳሪ ፈቃድ፦ በግል ውይይት admin ይላኩ። ዋና አስተዳዳሪው ጥያቄውን ይመረምራል።
+
+👥 የቡድን ትእዛዞች፦ /start ወይም /menu — ምናሌ፤ /get — ፊልም ተቀበል፤ /submit — ፊልም ላክ፤ /cancel — ሰርዝ፤ /help — ይህን መመሪያ አሳይ።
+
+ቪዲዮ በቡድን ለመቀበል Telegram የሚዲያ መልዕክቶችን ወደ ቦቱ ማስተላለፍ አለበት። /submit በኋላ ቪዲዮ ካልደረሰ፣ በBotFather ውስጥ Group Privacy ያረጋግጡ።
+
+🎨 የክፍል ስቲከሮች፦ ዋና አስተዳዳሪ /setsticker ከክፍል ቁልፍ ጋር ይልካል፣ ከዚያ በሚቀጥለው መልዕክት ስቲከሩን ይልካል። ምሳሌ፦ /setsticker get_movie.`,
+  af: `🆘 SUPER MAN — GEBRUIKERSGIDS
+
+🌐 Taal: Stuur /start in 'n privaatklets en kies een van die 24 tale. Om dit later te verander, kies Taal in die hoofkieslys.
+
+🔒 Kanaallidmaatskap: Sluit eers by @Super_Pump2 aan en druk dan Kontroleer lidmaatskap.
+
+🎬 Kry 'n film: Kies Film in 'n privaatklets. Gebruik /get in 'n groep. Die filmboodskap word ná 40 sekondes outomaties verwyder; stoor of stuur dit aan voordat die tyd verstryk.
+
+📤 Stuur 'n film: Kies Stuur in die hoofkieslys en stuur 'n video. Administrateurs hersien indienings voordat dit by die argief gevoeg word. Stuur /submit eerste in 'n groep. Stuur /cancel om te kanselleer.
+
+📝 Versoek 'n film: Maak Ander funksies → Versoek film oop en stuur die titel. Gebruikers kan oor versoeke stem.
+
+❤️ Gunstelinge, graderings en verslae: Gebruik die knoppies onder die film om dit te stoor, te gradeer of 'n probleem aan te meld.
+
+👥 Nooi vriende: Maak Ander funksies → Nooi vriende oop en deel jou persoonlike skakel.
+
+📢 Advertensies: Maak Ander funksies → Adverteer oop. Administrateurs hersien advertensies voor publikasie.
+
+👑 Administrateurtoegang: Stuur admin in 'n privaatklets om toegang aan te vra. 'n Hoofadministrateur hersien die versoek.
+
+👥 Groepopdragte:
+/start of /menu — wys die kieslys
+/get — kry 'n film
+/submit — begin 'n indiening
+/cancel — kanselleer
+/help — wys hierdie gids
+
+Om video's in groepe te ontvang, moet Telegram mediaboodskappe aan die bot deurgee. As video's ná /submit nie aankom nie, kontroleer Group Privacy in BotFather.
+
+🎨 Afdelingplakkers: 'n Hoofadministrateur stuur /setsticker gevolg deur 'n afdelingsleutel en stuur dan die plakker in die volgende boodskap. Voorbeeld: /setsticker get_movie.`,
+  he: `🆘 SUPER MAN — מדריך למשתמש
+
+🌐 שפה: שלחו /start בצ'אט פרטי ובחרו אחת מ-24 השפות. כדי לשנות שפה, בחרו שפה בתפריט הראשי.
+
+🔒 חברות בערוץ: הצטרפו תחילה אל @Super_Pump2 ולאחר מכן לחצו על בדיקת חברות.
+
+🎬 קבלת סרט: בצ'אט פרטי בחרו סרט. בקבוצה השתמשו ב-/get. הודעת הסרט נמחקת אוטומטית לאחר 40 שניות; שמרו או העבירו אותה לפני תום הזמן.
+
+📤 שליחת סרט: בחרו שליחה בתפריט הראשי ושלחו סרטון. מנהלי המערכת בודקים את הסרטונים לפני הוספתם לארכיון. בקבוצה שלחו תחילה /submit. לביטול שלחו /cancel.
+
+📝 בקשת סרט: פתחו אפשרויות נוספות → בקשת סרט ושלחו את השם. משתמשים יכולים להצביע על בקשות.
+
+❤️ מועדפים, דירוגים ודיווחים: השתמשו בכפתורים שמתחת לסרט כדי לשמור אותו, לדרג או לדווח על בעיה.
+
+👥 הזמנת חברים: פתחו אפשרויות נוספות → הזמנת חברים ושתפו את הקישור האישי שלכם.
+
+📢 פרסומות: פתחו אפשרויות נוספות → פרסום. מנהלי המערכת בודקים פרסומות לפני פרסומן.
+
+👑 גישת מנהל: שלחו admin בצ'אט פרטי כדי לבקש גישה. מנהל ראשי יבדוק את הבקשה.
+
+👥 פקודות קבוצה:
+/start או /menu — הצגת התפריט
+/get — קבלת סרט
+/submit — התחלת שליחה
+/cancel — ביטול השליחה
+/help — הצגת המדריך
+
+כדי לקבל סרטונים בקבוצות, Telegram חייב להעביר לבוט הודעות מדיה. אם סרטונים שנשלחו אחרי /submit אינם מגיעים, בדקו את Group Privacy ב-BotFather.
+
+🎨 מדבקות למקטעים: מנהל ראשי שולח /setsticker ואחריו מפתח מקטע, ואז שולח את המדבקה בהודעה הבאה. דוגמה: /setsticker get_movie.`,
+  uk: `🆘 SUPER MAN — ПОСІБНИК КОРИСТУВАЧА
+
+🌐 Мова: Надішліть /start у приватному чаті та виберіть одну з 24 мов. Щоб змінити мову, відкрийте пункт «Мова» в головному меню.
+
+🔒 Підписка на канал: Спочатку приєднайтеся до @Super_Pump2, потім натисніть «Перевірити підписку».
+
+🎬 Отримати фільм: У приватному чаті виберіть «Фільм». У групі надішліть /get. Повідомлення з фільмом автоматично видаляється через 40 секунд — збережіть або перешліть його до завершення часу.
+
+📤 Надіслати фільм: Виберіть «Надіслати» в головному меню та надішліть відео. Адміністратори перевіряють матеріали перед додаванням до архіву. У групі спочатку надішліть /submit. Для скасування надішліть /cancel.
+
+📝 Запитати фільм: Відкрийте «Інші функції» → «Запит фільму» та надішліть назву. Користувачі можуть голосувати за запити.
+
+❤️ Обране, оцінки та скарги: Кнопки під фільмом дають змогу зберегти його, оцінити або повідомити про проблему.
+
+👥 Запросити друзів: Відкрийте «Інші функції» → «Запросити друзів» і поділіться особистим посиланням.
+
+📢 Реклама: Відкрийте «Інші функції» → «Реклама». Адміністратори перевіряють оголошення перед публікацією.
+
+👑 Доступ адміністратора: Надішліть admin у приватному чаті, щоб подати запит. Його розгляне головний адміністратор.
+
+👥 Команди групи:
+/start або /menu — показати меню
+/get — отримати фільм
+/submit — почати надсилання
+/cancel — скасувати надсилання
+/help — показати цей посібник
+
+Щоб отримувати відео в групах, Telegram має передавати боту медіаповідомлення. Якщо відео після /submit не надходять, перевірте Group Privacy у BotFather.
+
+🎨 Стікери розділів: Головний адміністратор надсилає /setsticker із ключем розділу, а потім надсилає стікер наступним повідомленням. Приклад: /setsticker get_movie.`,
+  uz: `🆘 SUPER MAN — FOYDALANUVCHI QO‘LLANMASI
+
+🌐 Til: Shaxsiy chatda /start yuboring va 24 tildan birini tanlang. Tilni almashtirish uchun asosiy menyudan Til bo‘limini tanlang.
+
+🔒 Kanal a’zoligi: Avval @Super_Pump2 kanaliga qo‘shiling, so‘ng A’zolikni tekshirish tugmasini bosing.
+
+🎬 Film olish: Shaxsiy chatda Filmni tanlang. Guruhda /get yuboring. Film xabari 40 soniyadan keyin avtomatik o‘chiriladi; vaqt tugashidan oldin saqlang yoki boshqa joyga yuboring.
+
+📤 Film yuborish: Asosiy menyudan Yuborish bo‘limini tanlang va video yuboring. Administratorlar arxivga qo‘shishdan oldin tekshiradi. Guruhda avval /submit yuboring. Bekor qilish uchun /cancel yuboring.
+
+📝 Film so‘rash: Boshqa imkoniyatlar → Film so‘rash bo‘limini oching va nomini yuboring. Foydalanuvchilar so‘rovlarga ovoz berishi mumkin.
+
+❤️ Sevimlilar, baholash va shikoyat: Film ostidagi tugmalar orqali saqlang, baholang yoki muammo haqida xabar bering.
+
+👥 Do‘stlarni taklif qilish: Boshqa imkoniyatlar → Do‘stlarni taklif qilish bo‘limidan shaxsiy havolangizni ulashing.
+
+📢 Reklama: Boshqa imkoniyatlar → Reklama bo‘limini tanlang. E’lonni chop etishdan oldin administratorlar tekshiradi.
+
+👑 Administrator huquqi: Shaxsiy chatda admin yuborib ruxsat so‘rang. Bosh administrator so‘rovni ko‘rib chiqadi.
+
+👥 Guruh buyruqlari:
+/start yoki /menu — menyuni ko‘rsatish
+/get — film olish
+/submit — film yuborishni boshlash
+/cancel — bekor qilish
+/help — qo‘llanmani ko‘rsatish
+
+Guruhdan video olish uchun Telegram media xabarlarini botga yetkazishi kerak. /submit dan keyin video kelmasa, BotFather ichidagi Group Privacy sozlamasini tekshiring.
+
+🎨 Bo‘lim stikerlari: Bosh administrator /setsticker va bo‘lim kalitini yuboradi, keyingi xabarda esa stikerni yuboradi. Masalan: /setsticker get_movie.`,
+  az: `🆘 SUPER MAN — İSTİFADƏÇİ BƏLƏDÇİSİ
+
+🌐 Dil: Şəxsi söhbətdə /start göndərin və 24 dildən birini seçin. Dili dəyişmək üçün əsas menyuda Dil bölməsini seçin.
+
+🔒 Kanal üzvlüyü: Əvvəlcə @Super_Pump2 kanalına qoşulun, sonra Üzvlüyü yoxla düyməsini basın.
+
+🎬 Film əldə edin: Şəxsi söhbətdə Film seçin. Qrupda /get göndərin. Film mesajı 40 saniyədən sonra avtomatik silinir; vaxt bitməzdən əvvəl saxlayın və ya yönləndirin.
+
+📤 Film göndərin: Əsas menyudan Göndər seçin və video göndərin. Administratorlar arxivə əlavə etməzdən əvvəl videonu yoxlayırlar. Qrupda əvvəlcə /submit göndərin. Ləğv etmək üçün /cancel göndərin.
+
+📝 Film istəyin: Digər imkanlar → Film istə bölməsini açın və adı göndərin. İstifadəçilər istəklərə səs verə bilərlər.
+
+❤️ Seçilmişlər, qiymətləndirmə və şikayət: Filmin altındakı düymələrlə onu saxlayın, qiymətləndirin və ya problem bildirin.
+
+👥 Dostları dəvət edin: Digər imkanlar → Dostları dəvət et bölməsini açın və şəxsi linkinizi paylaşın.
+
+📢 Reklam: Digər imkanlar → Reklam bölməsini açın. Dərc edilməzdən əvvəl administratorlar yoxlayır.
+
+👑 Administrator girişi: Şəxsi söhbətdə admin göndərərək giriş istəyin. Baş administrator müraciəti yoxlayacaq.
+
+👥 Qrup əmrləri:
+/start və ya /menu — menyunu göstər
+/get — film al
+/submit — film göndərməyə başla
+/cancel — göndərişi ləğv et
+/help — bu bələdçini göstər
+
+Qruplarda video qəbul etmək üçün Telegram media mesajlarını bota çatdırmalıdır. /submit-dən sonra video gəlmirsə, BotFather-də Group Privacy ayarını yoxlayın.
+
+🎨 Bölmə stikerləri: Baş administrator /setsticker və bölmə açarını göndərir, sonra növbəti mesajda stikeri göndərir. Nümunə: /setsticker get_movie.`
+};
+
+const HELP_GUIDE_EN = HELP_GUIDES.en;
+
+async function getHelpGuide(env, language) {
+  const lang = normalizeLanguage(language);
+  const override = await env.BOT_DATA.get(`help:guide:${lang}`);
+  if (override) return String(override);
+  if (lang === "en") {
+    const legacy = await env.BOT_DATA.get("help:guide");
+    if (legacy) return String(legacy).replace(/20 seconds/gi, "40 seconds");
+  }
+  return HELP_GUIDES[lang] || HELP_GUIDE_EN;
+}
+
+async function showHelpLanguagePicker(env, chatId) {
+  const rows = [];
+  for (let i = 0; i < LANGUAGE_OPTIONS.length; i += 3) {
+    rows.push(LANGUAGE_OPTIONS.slice(i, i + 3).map(item => ({
+      text: item.label,
+      callback_data: `admin:edit_help_lang:${item.code}`
+    })));
+  }
+  rows.push([{ text: "🔙 پنل مدیریت", callback_data: "admin:panel" }]);
+  await telegram(env, "sendMessage", {
+    chat_id: chatId,
+    text: "🌐 زبان راهنما را برای ویرایش انتخاب کنید:",
+    reply_markup: { inline_keyboard: rows }
+  });
+}
 
 async function sendHelpGuide(env, chatId, user = null) {
   await sendSectionSticker(env, chatId, "help");
-  const guide = await env.BOT_DATA.get("help:guide") || HELP_GUIDE_EN;
-  const currentGuide = String(guide).replace(/20 seconds/gi, "40 seconds");
-  await sendLongTelegramMessage(env, chatId, `${currentGuide}\n\n${tr(user || "en", "guideLimitInfo")}`);
+  const language = typeof user === "string" ? normalizeLanguage(user) : langOf(user);
+  const guide = await getHelpGuide(env, language);
+  await sendLongTelegramMessage(env, chatId, `${guide}\n\n${tr(user || "en", "guideLimitInfo")}`);
 }
 
 async function installGroupMenu(env, chatId) {
@@ -3779,6 +4722,60 @@ async function handleMessage(env, message, ctx) {
     }
   }
 
+  if (activeState === "admin_category_name_new") {
+    if (!isMainAdmin(env, user.id)) {
+      await deleteKey(env, `state:${user.id}`);
+      await telegram(env, "sendMessage", { chat_id: message.chat.id, text: tr(user, "denied") });
+      return;
+    }
+    const name = String(message.text || "").trim();
+    if (name === "/cancel") {
+      await deleteKey(env, `state:${user.id}`);
+      await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "✅ ساخت دسته‌بندی لغو شد." });
+      return;
+    }
+    if (!name || name.length > 50) {
+      await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "❌ نام دسته‌بندی باید بین ۱ تا ۵۰ نویسه باشد. برای لغو /cancel را بفرستید." });
+      return;
+    }
+    const id = `c${now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+    await env.BOT_DATA.put(`category:draft:${user.id}`, JSON.stringify({ id, name }), { expirationTtl: 1800 });
+    await deleteKey(env, `state:${user.id}`);
+    await showCategoryScopePicker(env, message.chat.id, id, "create");
+    return;
+  }
+
+  if (typeof activeState === "string" && activeState.startsWith("admin_category_rename:")) {
+    if (!isMainAdmin(env, user.id)) {
+      await deleteKey(env, `state:${user.id}`);
+      await telegram(env, "sendMessage", { chat_id: message.chat.id, text: tr(user, "denied") });
+      return;
+    }
+    const categoryId = activeState.slice("admin_category_rename:".length);
+    const name = String(message.text || "").trim();
+    if (name === "/cancel") {
+      await deleteKey(env, `state:${user.id}`);
+      await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "✅ تغییر نام لغو شد." });
+      return;
+    }
+    if (!name || name.length > 50) {
+      await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "❌ نام باید بین ۱ تا ۵۰ نویسه باشد. برای لغو /cancel را بفرستید." });
+      return;
+    }
+    const categories = await getCustomCategories(env);
+    const category = categories.find(item => String(item.id) === categoryId);
+    if (category) {
+      category.name = name;
+      category.labels = {};
+      await saveCustomCategories(env, categories);
+      await logAction(env, user.id, "custom_category_renamed", { category_id: categoryId });
+    }
+    await deleteKey(env, `state:${user.id}`);
+    await telegram(env, "sendMessage", { chat_id: message.chat.id, text: category ? "✅ نام دسته‌بندی تغییر کرد." : "❌ دسته‌بندی پیدا نشد." });
+    await showCustomCategoryManagement(env, message.chat.id);
+    return;
+  }
+
   if (typeof activeState === "string" && activeState.startsWith("sticker_setup:")) {
     if (message.text?.trim() === "/cancel") {
       await deleteKey(env, `state:${user.id}`);
@@ -3819,12 +4816,13 @@ async function handleMessage(env, message, ctx) {
     return;
   }
 
-  if (activeState === "admin_help_edit") {
+  if (typeof activeState === "string" && activeState.startsWith("admin_help_edit")) {
     if (!(await isAnyAdmin(env, user.id))) {
       await deleteKey(env, `state:${user.id}`);
       await telegram(env, "sendMessage", { chat_id: message.chat.id, text: tr(user, "denied") });
       return;
     }
+    const guideLanguage = normalizeLanguage(activeState.includes(":") ? activeState.split(":")[1] : "en");
     const guideText = String(message.text || "").trim();
     if (guideText === "/cancel") {
       await deleteKey(env, `state:${user.id}`);
@@ -3832,19 +4830,21 @@ async function handleMessage(env, message, ctx) {
       return;
     }
     if (guideText === "/reset") {
-      await deleteKey(env, "help:guide");
+      await deleteKey(env, `help:guide:${guideLanguage}`);
+      if (guideLanguage === "en") await deleteKey(env, "help:guide");
       await deleteKey(env, `state:${user.id}`);
-      await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "✅ راهنما به متن پیش‌فرض انگلیسی برگشت." });
+      await telegram(env, "sendMessage", { chat_id: message.chat.id, text: `✅ راهنمای زبان ${guideLanguage} به ترجمه پیش‌فرض برگشت.` });
       return;
     }
     if (!guideText || guideText.length > 3900) {
-      await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "❌ متن راهنما باید بین ۱ تا ۳۹۰۰ نویسه باشد. برای لغو /cancel و برای بازگرداندن متن پیش‌فرض /reset را بفرستید." });
+      await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "❌ متن راهنما باید بین ۱ تا ۳۹۰۰ نویسه باشد. برای لغو /cancel و برای بازگرداندن ترجمه پیش‌فرض /reset را بفرستید." });
       return;
     }
-    await env.BOT_DATA.put("help:guide", guideText);
+    await env.BOT_DATA.put(`help:guide:${guideLanguage}`, guideText);
+    if (guideLanguage === "en") await env.BOT_DATA.put("help:guide", guideText);
     await deleteKey(env, `state:${user.id}`);
-    await logAction(env, user.id, "help_guide_edited", { length: guideText.length });
-    await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "✅ متن راهنمای ربات ذخیره و به‌روزرسانی شد." });
+    await logAction(env, user.id, "help_guide_edited", { language: guideLanguage, length: guideText.length });
+    await telegram(env, "sendMessage", { chat_id: message.chat.id, text: `✅ راهنمای زبان ${guideLanguage} ذخیره و به‌روزرسانی شد.` });
     return;
   }
 
@@ -4068,7 +5068,8 @@ async function handleAdminCallback(env, callback, ctx) {
   const data = callback.data;
   const chatId = callback.message.chat.id;
   const limitedAdminActions = new Set(["admin:panel", "admin:back", "admin:pending", "admin:movie_requests", "admin:edit_help"]);
-  if (!isMainAdmin(env, userId) && !limitedAdminActions.has(data)) {
+  const allowedLimitedAdminAction = limitedAdminActions.has(data) || data.startsWith("admin:edit_help_lang:");
+  if (!isMainAdmin(env, userId) && !allowedLimitedAdminAction) {
     await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "⛔ This action is reserved for main admins.", show_alert: true });
     return;
   }
@@ -4082,13 +5083,220 @@ async function handleAdminCallback(env, callback, ctx) {
 
   if (data === "admin:edit_help") {
     await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
-    await env.BOT_DATA.put(`state:${userId}`, "admin_help_edit", { expirationTtl: 1800 });
-    const currentGuide = await env.BOT_DATA.get("help:guide") || HELP_GUIDE_EN;
+    await showHelpLanguagePicker(env, chatId);
+    return;
+  }
+
+  if (data.startsWith("admin:edit_help_lang:")) {
+    const language = normalizeLanguage(data.split(":")[2]);
+    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
+    await env.BOT_DATA.put(`state:${userId}`, `admin_help_edit:${language}`, { expirationTtl: 1800 });
+    const currentGuide = await getHelpGuide(env, language);
     await telegram(env, "sendMessage", {
       chat_id: chatId,
-      text: `✏️ متن کامل راهنما را در یک پیام بفرستید.\nحداکثر ۳۹۰۰ نویسه.\n/cancel برای لغو\n/reset برای بازگشت به راهنمای پیش‌فرض\n\nراهنمای فعلی:\n\n${currentGuide.slice(0, 2500)}`
+      text: `✏️ متن راهنمای زبان ${language} را در یک پیام بفرستید.\nحداکثر ۳۹۰۰ نویسه.\n/cancel برای لغو\n/reset برای بازگشت به ترجمه پیش‌فرض\n\nمتن فعلی:\n\n${currentGuide.slice(0, 2200)}`
     });
     return;
+  }
+
+  if (data === "admin:categories") {
+    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
+    await showCustomCategoryManagement(env, chatId, 0);
+    return;
+  }
+
+  if (data.startsWith("admin:cat:")) {
+    const parts = data.split(":");
+    const action = parts[2];
+    const categoryId = parts[3];
+    if (action === "noop") {
+      await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
+      return;
+    }
+    if (action === "info") {
+      const category = await findCustomCategory(env, categoryId);
+      await telegram(env, "answerCallbackQuery", {
+        callback_query_id: callback.id,
+        text: category ? `${category.name} · ${category.scope === "all" ? "همه زبان‌ها" : category.language}` : "دسته‌بندی پیدا نشد.",
+        show_alert: true
+      });
+      return;
+    }
+    if (action === "list") {
+      await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
+      await showCustomCategoryManagement(env, chatId, Number(parts[3] || 0));
+      return;
+    }
+    if (action === "create") {
+      await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
+      await env.BOT_DATA.put(`state:${userId}`, "admin_category_name_new", { expirationTtl: 1800 });
+      await telegram(env, "sendMessage", { chat_id: chatId, text: "✏️ نام دسته‌بندی جدید را بفرستید (حداکثر ۵۰ نویسه). برای لغو /cancel را بفرستید." });
+      return;
+    }
+    if (action === "rename") {
+      await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
+      const category = await findCustomCategory(env, categoryId);
+      if (!category) {
+        await telegram(env, "sendMessage", { chat_id: chatId, text: "❌ دسته‌بندی پیدا نشد." });
+        return;
+      }
+      await env.BOT_DATA.put(`state:${userId}`, `admin_category_rename:${categoryId}`, { expirationTtl: 1800 });
+      await telegram(env, "sendMessage", { chat_id: chatId, text: `✏️ نام جدید دسته «${category.name}» را بفرستید. برای لغو /cancel را بفرستید.` });
+      return;
+    }
+    if (action === "color") {
+      await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
+      await showCategoryColorPicker(env, chatId, categoryId, "edit");
+      return;
+    }
+    if (action === "setcolor") {
+      const color = parts[4];
+      if (!CATEGORY_COLORS[color]) {
+        await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "❌ رنگ نامعتبر است.", show_alert: true });
+        return;
+      }
+      const categories = await getCustomCategories(env);
+      const category = categories.find(item => String(item.id) === String(categoryId));
+      if (category) {
+        category.color = color;
+        await saveCustomCategories(env, categories);
+        await logAction(env, userId, "custom_category_color_changed", { category_id: categoryId, color });
+      }
+      await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: category ? "✅ رنگ تغییر کرد." : "❌ دسته پیدا نشد." });
+      await showCustomCategoryManagement(env, chatId);
+      return;
+    }
+    if (action === "scope") {
+      await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
+      await showCategoryScopePicker(env, chatId, categoryId, "edit");
+      return;
+    }
+    if (action === "scope_set") {
+      const scope = parts[4];
+      if (scope === "language") {
+        await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
+        await showCategoryLanguagePicker(env, chatId, categoryId, "edit");
+        return;
+      }
+      if (scope === "all") {
+        const categories = await getCustomCategories(env);
+        const category = categories.find(item => String(item.id) === String(categoryId));
+        if (category) {
+          category.scope = "all";
+          delete category.language;
+          await saveCustomCategories(env, categories);
+        }
+        await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "✅ برای همه زبان‌ها فعال شد." });
+        await showCustomCategoryManagement(env, chatId);
+        return;
+      }
+    }
+    if (action === "scope_lang") {
+      const language = normalizeLanguage(parts[4]);
+      const categories = await getCustomCategories(env);
+      const category = categories.find(item => String(item.id) === String(categoryId));
+      if (category) {
+        category.scope = "language";
+        category.language = language;
+        await saveCustomCategories(env, categories);
+      }
+      await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "✅ زبان دسته‌بندی تغییر کرد." });
+      await showCustomCategoryManagement(env, chatId);
+      return;
+    }
+    if (action === "create_scope") {
+      const scope = parts[4];
+      if (scope === "language") {
+        await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
+        await showCategoryLanguagePicker(env, chatId, categoryId, "create");
+        return;
+      }
+      if (scope === "all") {
+        const draft = await getJSON(env, `category:draft:${userId}`, null);
+        if (!draft || String(draft.id) !== String(categoryId)) {
+          await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "❌ پیش‌نویس پیدا نشد.", show_alert: true });
+          return;
+        }
+        draft.scope = "all";
+        await env.BOT_DATA.put(`category:draft:${userId}`, JSON.stringify(draft), { expirationTtl: 1800 });
+        await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
+        await showCategoryColorPicker(env, chatId, categoryId, "create");
+        return;
+      }
+    }
+    if (action === "create_lang") {
+      const language = normalizeLanguage(parts[4]);
+      const draft = await getJSON(env, `category:draft:${userId}`, null);
+      if (!draft || String(draft.id) !== String(categoryId)) {
+        await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "❌ پیش‌نویس پیدا نشد.", show_alert: true });
+        return;
+      }
+      draft.scope = "language";
+      draft.language = language;
+      await putJSON(env, `category:draft:${userId}`, draft);
+      await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
+      await showCategoryColorPicker(env, chatId, categoryId, "create");
+      return;
+    }
+    if (action === "create_color") {
+      const color = parts[4];
+      const draft = await getJSON(env, `category:draft:${userId}`, null);
+      if (!CATEGORY_COLORS[color] || !draft || String(draft.id) !== String(categoryId) || !draft.scope) {
+        await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "❌ اطلاعات دسته‌بندی کامل نیست.", show_alert: true });
+        return;
+      }
+      const categories = await getCustomCategories(env);
+      categories.push({
+        id: draft.id,
+        name: draft.name,
+        labels: draft.scope === "language" ? { [draft.language]: draft.name } : {},
+        scope: draft.scope,
+        ...(draft.scope === "language" ? { language: draft.language } : {}),
+        color,
+        created_at: now(),
+        created_by: userId
+      });
+      await saveCustomCategories(env, categories);
+      await deleteKey(env, `category:draft:${userId}`);
+      await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "✅ دسته‌بندی ساخته شد." });
+      await logAction(env, userId, "custom_category_created", { category_id: categoryId, scope: draft.scope, language: draft.language || null, color });
+      await showCustomCategoryManagement(env, chatId);
+      return;
+    }
+    if (action === "delete") {
+      await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
+      await telegram(env, "sendMessage", {
+        chat_id: chatId,
+        text: "⚠️ این دسته از همه فیلم‌ها حذف خواهد شد. مطمئن هستید؟",
+        reply_markup: { inline_keyboard: [[
+          { text: "✅ بله، حذف شود", callback_data: `admin:cat:delete_confirm:${categoryId}`, style: "danger" },
+          { text: "لغو", callback_data: "admin:categories" }
+        ]] }
+      });
+      return;
+    }
+    if (action === "delete_confirm") {
+      const categories = await getCustomCategories(env);
+      const filtered = categories.filter(item => String(item.id) !== String(categoryId));
+      await saveCustomCategories(env, filtered);
+      const movies = await getMovies(env);
+      for (const movie of movies) {
+        if (Array.isArray(movie.categories)) {
+          movie.categories = movie.categories.map(String).filter(item => item !== String(categoryId));
+          if (!movie.categories.length) delete movie.categories;
+        }
+        if (String(movie.category || "") === String(categoryId)) {
+          movie.category = Array.isArray(movie.categories)
+            ? movie.categories.find(item => MOVIE_CATEGORIES.has(String(item))) || "uncategorized"
+            : "uncategorized";
+        }
+      }
+      await saveMovies(env, movies);
+      await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "✅ دسته‌بندی حذف شد." });
+      await logAction(env, userId, "custom_category_deleted", { category_id: categoryId });
+      await showCustomCategoryManagement(env, chatId);
+      return;
+    }
   }
 
   if (data === "admin:ads") {
@@ -4285,6 +5493,19 @@ async function handleAdminCallback(env, callback, ctx) {
     return;
   }
 
+  if (data.startsWith("adminmovie:cats:")) {
+    const parts = data.split(":");
+    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
+    await showMovieExtraCategories(env, chatId, parts[2], Number(parts[3] || 0));
+    return;
+  }
+
+  if (data.startsWith("adminmovie:togglecat:")) {
+    const parts = data.split(":");
+    await updateMovieCategoryToggle(env, callback, parts[2], parts[3], Number(parts[4] || 0));
+    return;
+  }
+
   if (data.startsWith("adminmovie:category:")) {
     const parts = data.split(":");
     const movieId = parts[2];
@@ -4300,10 +5521,10 @@ async function handleAdminCallback(env, callback, ctx) {
       await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "❌ فیلم پیدا نشد.", show_alert: true });
       return;
     }
-    movie.category = category;
+    const added = toggleMovieCategory(movie, category);
     await saveMovies(env, movies);
-    await logAction(env, userId, "movie_category_changed", { movie_id: movieId, category });
-    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "✅ دسته‌بندی ذخیره شد." });
+    await logAction(env, userId, added ? "movie_category_added" : "movie_category_removed", { movie_id: movieId, category });
+    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: added ? "✅ دسته اضافه شد." : "✅ دسته حذف شد." });
     await showAdminMovie(env, callback, movieId, page, false);
     return;
   }
