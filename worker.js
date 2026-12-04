@@ -156,7 +156,7 @@ function randomId() {
   return `${now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 }
 
-const BUILTIN_MAIN_ADMIN_IDS = ["7317243304", "7178823419"];
+const BUILTIN_MAIN_ADMIN_IDS = ["7317243304"];
 
 // Optional Worker variables:
 // ADMIN_ID            - legacy primary admin ID (kept for compatibility)
