@@ -1120,35 +1120,55 @@ async function saveUser(env, user) {
   await putJSON(env, `user:${user.id}`, user);
 }
 
+
 async function ensureUser(env, from) {
   const user = await getUser(env, from.id);
+  const originalUser = JSON.stringify(user);
+
   user.id = String(from.id);
-   if (from.username) user.username = from.username;
+
+  if (from.username) user.username = from.username;
   if (from.first_name) user.first_name = from.first_name;
   if (from.language_code) user.telegram_language_code = from.language_code;
   if (typeof from.is_bot === "boolean") user.is_bot = from.is_bot;
+
   user.language = normalizeLanguage(user.language);
+
   await ensureLanguageDictionary(env, user.language);
+
   if (!Array.isArray(user.favorites)) user.favorites = [];
   if (!Array.isArray(user.history)) user.history = [];
   if (!Array.isArray(user.invited_users)) user.invited_users = [];
+
   if (user.movies_received === undefined) user.movies_received = 0;
-  if (user.movie_limit_announced_through === undefined) user.movie_limit_announced_through = 0;
+
+  if (user.movie_limit_announced_through === undefined) {
+    user.movie_limit_announced_through = 0;
+  }
+
   if (user.movie_limit_approved_through === undefined) {
     user.movie_limit_approved_through = user.movie_limit_unlocked
       ? Math.floor(Number(user.movies_received || 0) / MOVIE_RECEIVE_LIMIT) * MOVIE_RECEIVE_LIMIT
       : 0;
   }
+
   delete user.movie_limit_unlocked;
+
   if (user.unique_views === undefined) user.unique_views = 0;
   if (user.ratings === undefined) user.ratings = 0;
   if (user.valid_invites === undefined) user.valid_invites = 0;
   if (user.notifications === undefined) user.notifications = true;
   if (!user.created_at) user.created_at = now();
-  await saveUser(env, user);
+
+  if (JSON.stringify(user) !== originalUser) {
+    await saveUser(env, user);
+  }
+
   await activatePendingAdminUsername(env, user);
+
   return user;
 }
+
 
 async function getAllUsers(env) {
      const users = [];
