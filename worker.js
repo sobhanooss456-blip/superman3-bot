@@ -4,6 +4,7 @@ const MOVIE_RECEIVE_LIMIT = 50;
 const MOVIE_PAGE_SIZE = 15;
 const USER_PAGE_SIZE = 15;
 const HISTORY_TTL = 24 * 60 * 60 * 1000;
+const ACTIVITY_WRITE_INTERVAL = 6 * 60 * 60 * 1000; // Activity is informational; persist it at most every six hours.
 const REFERRAL_REWARD = 3;
 
 const CHANNEL_ID = "@Super_Pump2";
@@ -1169,9 +1170,19 @@ async function ensureUser(env, from) {
   return user;
 }
 
+// Message traffic can be very high. Updating last_active on every message
+// exhausted the daily KV write allowance without adding meaningful accuracy.
+async function touchUserActivity(env, user, force = false) {
+  const timestamp = now();
+  const previous = Number(user.last_active || user.created_at || 0);
+  if (!force && timestamp - previous < ACTIVITY_WRITE_INTERVAL) return false;
+  user.last_active = timestamp;
+  await saveUser(env, user);
+  return true;
+}
 
 async function getAllUsers(env) {
-     const users = [];
+  const users = [];
   let cursor;
   do {
     const result = await env.BOT_DATA.list({
@@ -1179,9 +1190,11 @@ async function getAllUsers(env) {
       limit: 1000,
       ...(cursor ? { cursor } : {})
     });
-    for (const key of result.keys || []) {
-      const user = await getJSON(env, key.name, null);
-      if (user) users.push(user);
+    const keys = (result.keys || []).map(item => item.name);
+    // Avoid sequential KV reads when building user lists or broadcasts.
+    for (let index = 0; index < keys.length; index += 50) {
+      const batch = await Promise.all(keys.slice(index, index + 50).map(key => getJSON(env, key, null)));
+      for (const user of batch) if (user) users.push(user);
     }
     cursor = result.list_complete ? undefined : result.cursor;
   } while (cursor);
@@ -1483,47 +1496,59 @@ function visibleCategoryIds(categories) {
   return new Set(categories.map(item => String(item.id)));
 }
 
-async function getSeenMovieIds(env, userId, movies = []) {
-  const key = `seen_movies:${userId}`;
-  const raw = await env.BOT_DATA.get(key);
-  if (raw !== null && raw !== undefined) {
+async function getSeenMovieIds(env, userId, movies = [], user = null) {
+  const ids = new Set(Array.isArray(user?.seen_movie_ids) ? user.seen_movie_ids.map(String) : []);
+  const legacyRaw = await env.BOT_DATA.get(`seen_movies:${userId}`);
+  if (legacyRaw !== null && legacyRaw !== undefined) {
     try {
-      const value = JSON.parse(raw);
-      return new Set(Array.isArray(value) ? value.map(String) : []);
-    } catch {
-      return new Set();
+      const legacy = JSON.parse(legacyRaw);
+      if (Array.isArray(legacy)) for (const id of legacy) ids.add(String(id));
+    } catch (error) {
+      console.error("Invalid legacy seen_movies record:", userId, error?.message || error);
+    }
+  } else if (user && user.seen_migration_checked !== true) {
+    // One-time compatibility path for very old records that only had view:* keys.
+    const checks = await Promise.all((movies || []).map(async movie => {
+      const exists = await env.BOT_DATA.get(`view:${movie.id}:${userId}`);
+      return exists ? movie : null;
+    }));
+    for (const movie of checks) {
+      if (!movie) continue;
+      ids.add(String(movie.id));
+      if (movie.file_id) ids.add(`file:${movie.file_id}`);
+      if (movie.file_unique_id) ids.add(`unique:${movie.file_unique_id}`);
     }
   }
 
-  // One-time migration: the previous version stored permanent unique-view keys.
-  // Migrate both movie IDs and file fingerprints to avoid duplicate archive entries.
-  const migrated = [];
-  for (const movie of movies) {
-    if (await env.BOT_DATA.get(`view:${movie.id}:${userId}`)) {
-      migrated.push(String(movie.id));
-      if (movie.file_id) migrated.push(`file:${movie.file_id}`);
-      if (movie.file_unique_id) migrated.push(`unique:${movie.file_unique_id}`);
+  if (user) {
+    const previous = Array.isArray(user.seen_movie_ids) ? user.seen_movie_ids.map(String) : [];
+    const next = [...ids];
+    const changed = user.seen_migration_checked !== true ||
+      previous.length !== next.length ||
+      previous.some((value, index) => value !== next[index]);
+    user.seen_migration_checked = true;
+    if (changed) {
+      user.seen_movie_ids = next;
+      // A caller can persist this migration with its next normal user write.
+      user._needs_seen_migration_save = true;
     }
   }
-  if (migrated.length) await putJSON(env, key, migrated);
-  return new Set(migrated);
+  return ids;
 }
 
-async function markMovieSeen(env, userId, movie) {
-  const key = `seen_movies:${userId}`;
-  const seen = await getJSON(env, key, []);
-  const ids = Array.isArray(seen) ? seen.map(String) : [];
-  const fingerprints = [String(movie.id)];
-  if (movie.file_id) fingerprints.push(`file:${movie.file_id}`);
-  if (movie.file_unique_id) fingerprints.push(`unique:${movie.file_unique_id}`);
-  let changed = false;
-  for (const fingerprint of fingerprints) {
-    if (!ids.includes(fingerprint)) {
-      ids.push(fingerprint);
-      changed = true;
-    }
-  }
-  if (changed) await putJSON(env, key, ids);
+function markMovieSeen(user, movie, existingSeen = null) {
+  const ids = new Set([
+    ...(Array.isArray(user?.seen_movie_ids) ? user.seen_movie_ids.map(String) : []),
+    ...(existingSeen instanceof Set ? [...existingSeen] : [])
+  ]);
+  const before = ids.size;
+  ids.add(String(movie.id));
+  if (movie.file_id) ids.add(`file:${movie.file_id}`);
+  if (movie.file_unique_id) ids.add(`unique:${movie.file_unique_id}`);
+  user.seen_movie_ids = [...ids];
+  user.seen_migration_checked = true;
+  delete user._needs_seen_migration_save;
+  return ids.size !== before;
 }
 
 async function getMovies(env) {
@@ -1553,7 +1578,9 @@ async function deletePrefixKeys(env, prefix) {
   do {
     const page = await env.BOT_DATA.list({ prefix, limit: 1000, ...(cursor ? { cursor } : {}) });
     const names = (page.keys || []).map(item => item.name);
-    if (names.length) await Promise.all(names.map(name => env.BOT_DATA.delete(name)));
+    for (let index = 0; index < names.length; index += 50) {
+      await Promise.all(names.slice(index, index + 50).map(name => env.BOT_DATA.delete(name)));
+    }
     cursor = page.list_complete ? undefined : page.cursor;
   } while (cursor);
 }
@@ -1566,8 +1593,8 @@ async function deleteMovie(env, movieId) {
 }
 
 async function movieRatingInfo(env, movieId) {
-  // Each user's vote is stored under its own KV key. This avoids overwriting
-  // another user's vote when several people rate a movie at nearly the same time.
+  // Per-user rating keys remain the source of truth. KV has no atomic increment,
+  // so storing a derived counter here would lose votes during concurrent updates.
   const ratings = [];
   let cursor;
   do {
@@ -1577,8 +1604,8 @@ async function movieRatingInfo(env, movieId) {
       ...(cursor ? { cursor } : {})
     });
     const names = (page.keys || []).map(item => item.name);
-    for (let i = 0; i < names.length; i += 50) {
-      const batch = await Promise.all(names.slice(i, i + 50).map(name => env.BOT_DATA.get(name)));
+    for (let index = 0; index < names.length; index += 50) {
+      const batch = await Promise.all(names.slice(index, index + 50).map(name => env.BOT_DATA.get(name)));
       for (const raw of batch) {
         const value = Number(raw);
         if (Number.isInteger(value) && value >= 1 && value <= 5) ratings.push(value);
@@ -1619,7 +1646,6 @@ async function recordUniqueView(env, user, movieId) {
   }
 
   user.unique_views = Number(user.unique_views || 0) + 1;
-  await saveUser(env, user);
   return true;
 }
 
@@ -1631,7 +1657,6 @@ async function recordHistory(env, user, movieId) {
   user.history = user.history.slice(0, 100);
   user.movies_received = Number(user.movies_received || 0) + 1;
   user.last_active = now();
-  await saveUser(env, user);
 }
 
 function cleanMovieCaptionBase(caption) {
@@ -1765,70 +1790,80 @@ async function enforceMovieReceiveLimit(env, chatId, user) {
   return true;
 }
 
-async function sendUserMovie(env, chatId, movie, user, ctx) {
+async function sendUserMovie(env, chatId, movie, user, ctx, { membershipChecked = false } = {}) {
   if (!movie) return null;
-  if (!(await checkMembership(env, user.id))) {
+  if (!membershipChecked && !(await checkMembership(env, user.id))) {
     await sendMembershipMessage(env, chatId, langOf(user));
     return null;
   }
   if (await enforceMovieReceiveLimit(env, chatId, user)) return null;
+  if (user.seen_migration_checked !== true) {
+    await getSeenMovieIds(env, user.id, await getMovies(env), user);
+  }
 
-  const caption = await buildMovieCaption(env, movie, user);
+  const ratingInfo = await movieRatingInfo(env, movie.id);
+  const caption = await buildMovieCaption(env, movie, user, { ratingInfo });
   const markup = await movieKeyboard(env, user, movie.id);
   const result = await sendRawMovie(env, chatId, { ...movie, caption }, markup);
-  if (!result.ok || !result.result?.message_id) return result;
+  if (!result?.ok || !result.result?.message_id) return result;
 
   const receivedBefore = Number(user.movies_received || 0);
-  await markMovieSeen(env, user.id, movie);
-  await recordHistory(env, user, movie.id);
-  await recordUniqueView(env, user, movie.id);
+  const oldViews = Number(movie.views || 0);
+  const priorSeen = new Set(Array.isArray(user.seen_movie_ids) ? user.seen_movie_ids.map(String) : []);
+  // The legacy seen_movies key was merged by getSeenMovieIds for the normal
+  // archive flow. On direct resend/favorite paths, this records the current ID.
+  markMovieSeen(user, movie, priorSeen);
+  recordHistory(env, user, movie.id);
+  const isUniqueView = await recordUniqueView(env, user, movie.id);
 
   const receivedAfter = Number(user.movies_received || 0);
-  const approvedThrough = Number(user.movie_limit_approved_through || 0);
   if (
     !isMainAdmin(env, user.id) &&
     receivedAfter > receivedBefore &&
     receivedAfter >= nextMovieApprovalThreshold(user) &&
     receivedAfter % MOVIE_RECEIVE_LIMIT === 0 &&
-    receivedAfter > approvedThrough
+    receivedAfter > Number(user.movie_limit_approved_through || 0)
   ) {
-    const sent = await telegram(env, "sendMessage", {
+    const sentNotice = await telegram(env, "sendMessage", {
       chat_id: chatId,
       text: replaceText(tr(user, "movieLimitReached"), { count: receivedAfter })
     }).catch(error => {
       console.error("Movie limit notice error:", error);
       return null;
     });
-    if (sent?.ok) {
-      user.movie_limit_announced_through = receivedAfter;
-      await saveUser(env, user);
-    }
+    if (sentNotice?.ok) user.movie_limit_announced_through = receivedAfter;
   }
 
-  const messageId = result.result.message_id;
-  const refreshedMovie = await findMovie(env, movie.id) || movie;
-  const refreshedCaption = await buildMovieCaption(env, refreshedMovie, user);
-  await telegram(env, "editMessageCaption", {
-    chat_id: chatId,
-    message_id: messageId,
-    caption: refreshedCaption,
-    reply_markup: markup
-  }).catch(() => {});
+  // History, seen IDs, counters and activity are committed in one user write.
+  delete user._needs_seen_migration_save;
+  await saveUser(env, user);
+
+  // Update the caption only when this is a genuinely new unique view. Use the
+  // already-loaded movie instead of re-reading the entire movie archive.
+  if (isUniqueView) {
+    const updatedMovie = { ...movie, views: oldViews + 1 };
+    const updatedCaption = await buildMovieCaption(env, updatedMovie, user, { ratingInfo });
+    await telegram(env, "editMessageCaption", {
+      chat_id: chatId,
+      message_id: result.result.message_id,
+      caption: updatedCaption,
+      reply_markup: markup
+    }).catch(() => {});
+  }
 
   try {
     await scheduleMovieDeletion(env, {
       chat_id: chatId,
-      message_id: messageId,
+      message_id: result.result.message_id,
       movie_id: String(movie.id),
       user_id: String(user.id)
     });
   } catch (error) {
     console.error("Movie deletion scheduling error:", error);
-    // Do not hide a broken deletion setup from the operators.
     await notifyMainAdmins(env, `⚠️ خطا در زمان‌بندی حذف خودکار فیلم
 
 شناسه چت: ${chatId}
-شناسه پیام: ${messageId}
+شناسه پیام: ${result.result.message_id}
 خطا: ${String(error?.message || error).slice(0, 700)}
 
 Binding و migration مربوط به MOVIE_DELETION را در نسخه Production بررسی کنید.`);
@@ -1896,21 +1931,23 @@ async function handleMovieCategoryCallback(env, callback, ctx) {
 }
 
 async function findPendingLimitUnlock(env, user) {
+  // Most users have no pending limit-unlock request. Avoid reading the entire
+  // pending queue on every incoming message; the ID is saved on the user when
+  // the request is created and cleared when moderators approve/reject it.
+  const pendingId = String(user?.movie_limit_pending_id || "");
+  if (!pendingId) return null;
+
   const pending = await getPending(env);
   const request = pending.find(item =>
-    item.for_limit_unlock && String(item.user_id) === String(user.id)
+    item.for_limit_unlock &&
+    String(item.id) === pendingId &&
+    String(item.user_id) === String(user.id)
   );
-  if (request) {
-    if (String(user.movie_limit_pending_id || "") !== String(request.id)) {
-      user.movie_limit_pending_id = String(request.id);
-      await saveUser(env, user);
-    }
-    return request;
-  }
-  if (user.movie_limit_pending_id) {
-    delete user.movie_limit_pending_id;
-    await saveUser(env, user);
-  }
+  if (request) return request;
+
+  // Clean up a stale pointer only for users who actually had one.
+  delete user.movie_limit_pending_id;
+  await saveUser(env, user);
   return null;
 }
 
@@ -1936,9 +1973,9 @@ async function getMovieForUser(env, chatId, user, ctx) {
   }
 
   const cooldownKey = `cooldown:${user.id}`;
-  const last = await env.BOT_DATA.get(cooldownKey);
   const unlimited = isMainAdmin(env, user.id) || Number(user.valid_invites || 0) >= REFERRAL_REWARD;
-  if (!unlimited && last) {
+  const last = MOVIE_COOLDOWN > 0 && !unlimited ? await env.BOT_DATA.get(cooldownKey) : null;
+  if (!unlimited && MOVIE_COOLDOWN > 0 && last) {
     const elapsed = now() - Number(last);
     if (elapsed < MOVIE_COOLDOWN) {
       const remaining = Math.ceil((MOVIE_COOLDOWN - elapsed) / 1000);
@@ -1949,13 +1986,17 @@ async function getMovieForUser(env, chatId, user, ctx) {
 
   const allMovies = await getMovies(env);
   const categoryMovies = allMovies.filter(movie => movieHasCategory(movie, selectedCategory));
-  const seen = await getSeenMovieIds(env, user.id, allMovies);
+  const seen = await getSeenMovieIds(env, user.id, allMovies, user);
   const unseen = categoryMovies.filter(movie =>
     !seen.has(String(movie.id)) &&
     !seen.has(`file:${movie.file_id || ""}`) &&
     !seen.has(`unique:${movie.file_unique_id || ""}`)
   );
   if (!unseen.length) {
+    if (user._needs_seen_migration_save) {
+      delete user._needs_seen_migration_save;
+      await saveUser(env, user);
+    }
     await telegram(env, "sendMessage", {
       chat_id: chatId,
       text: tr(user, "movieEmpty"),
@@ -1970,9 +2011,9 @@ async function getMovieForUser(env, chatId, user, ctx) {
   }
 
   const movie = unseen[Math.floor(Math.random() * unseen.length)];
-  const sent = await sendUserMovie(env, chatId, movie, user, ctx);
-  if (sent?.ok && !unlimited) {
-    await env.BOT_DATA.put(cooldownKey, String(now()), { expirationTtl: 60 });
+  const sent = await sendUserMovie(env, chatId, movie, user, ctx, { membershipChecked: true });
+  if (sent?.ok && !unlimited && MOVIE_COOLDOWN > 0) {
+    await env.BOT_DATA.put(cooldownKey, String(now()), { expirationTtl: Math.ceil(MOVIE_COOLDOWN / 1000) + 5 });
   }
 }
 
@@ -1998,8 +2039,6 @@ async function rateMovie(env, callback, movieId, rating) {
     return;
   }
 
-  // Read the current summary before writing the vote, then calculate an
-  // optimistic caption so the user sees the new total immediately despite KV propagation.
   const previous = await movieRatingInfo(env, movieId);
   await env.BOT_DATA.put(key, String(rating));
   user.ratings = Number(user.ratings || 0) + 1;
@@ -2735,17 +2774,19 @@ async function showUserProfileForAdmin(env, callback, targetId, page = 0) {
 ========================================================= */
 
 async function logAction(env, actor, action, details = {}) {
-  await putJSON(env, `log:${now()}:${randomId()}`, {
+  await env.BOT_DATA.put(`log:${now()}:${randomId()}`, JSON.stringify({
     at: now(), actor: String(actor), action, details
-  });
+  }), { expirationTtl: 30 * 24 * 60 * 60 });
 }
 
 async function getStats(env) {
-  const users = await getAllUsers(env);
-  const movies = await getMovies(env);
-  const pending = await getPending(env);
+  const [users, movies, pending] = await Promise.all([getAllUsers(env), getMovies(env), getPending(env)]);
   let ratings = 0;
-  for (const movie of movies) ratings += (await movieRatingInfo(env, movie.id)).count;
+  for (let index = 0; index < movies.length; index += 25) {
+    const batch = movies.slice(index, index + 25);
+    const summaries = await Promise.all(batch.map(movie => movieRatingInfo(env, movie.id)));
+    for (const summary of summaries) ratings += summary.count;
+  }
   const favorites = users.reduce((sum, user) => sum + (Array.isArray(user.favorites) ? user.favorites.length : 0), 0);
   const active = users.filter(user => now() - Number(user.last_active || user.created_at || 0) < 24 * 60 * 60 * 1000).length;
   const views = movies.reduce((sum, movie) => sum + Number(movie.views || 0), 0);
@@ -2771,12 +2812,23 @@ async function createBackup(env) {
 }
 
 async function healthCheck(env) {
-  const result = { bot: Boolean(env.BOT_TOKEN), database: false, storage: false, webhook: true, backup: false };
+  const result = {
+    bot: Boolean(env.BOT_TOKEN),
+    database: false,
+    storage: Boolean(env.BOT_DATA),
+    webhook: false,
+    backup: false
+  };
   try {
     await env.BOT_DATA.get("health:test");
     result.database = true;
-    result.storage = true;
     result.backup = Boolean(await env.BOT_DATA.get("backup:last"));
+  } catch {}
+  // Do not report a webhook as healthy merely because the Worker is running.
+  // Telegram's getWebhookInfo confirms whether a webhook URL is configured.
+  try {
+    const info = await telegram(env, "getWebhookInfo", {});
+    result.webhook = Boolean(info?.ok && info.result?.url);
   } catch {}
   return result;
 }
@@ -4679,8 +4731,6 @@ async function handleMessage(env, message, ctx) {
   if (!message.from) return;
   const isGroup = ["group", "supergroup"].includes(message.chat?.type);
   const user = await ensureUser(env, message.from);
-  user.last_active = now();
-  await saveUser(env, user);
 
   if (user.blocked && !isMainAdmin(env, user.id)) {
     if (!isGroup) await telegram(env, "sendMessage", { chat_id: message.chat.id, text: tr(user, "blocked") });
@@ -4691,6 +4741,8 @@ async function handleMessage(env, message, ctx) {
     await telegram(env, "sendMessage", { chat_id: message.chat.id, text: tr(user, "limitWaitingApproval") });
     return;
   }
+
+  await touchUserActivity(env, user);
 
   if (isGroup) {
     if (message.text && await handleGroupCommand(env, message, user, ctx)) return;
@@ -5751,7 +5803,11 @@ async function handleCallback(env, callback, ctx) {
     if (data.startsWith("lang:")) return await handleLanguageCallback(env, callback);
     if (data === "archive:restart") {
       await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
-      await putJSON(env, `seen_movies:${callbackUser.id}`, []);
+      callbackUser.seen_movie_ids = [];
+      callbackUser.seen_migration_checked = true;
+      delete callbackUser._needs_seen_migration_save;
+      await saveUser(env, callbackUser);
+      await deleteKey(env, `seen_movies:${callbackUser.id}`);
       await getMovieForUser(env, callback.message?.chat?.id || callback.from.id, callbackUser, ctx);
       return;
     }
@@ -5922,6 +5978,13 @@ export default {
         return new Response("Film Bot is running. Open /health to verify the deletion scheduler.", { status: 200 });
       }
       if (request.method !== "POST") return new Response("Method Not Allowed", { status: 405 });
+      const webhookSecret = String(env.TELEGRAM_WEBHOOK_SECRET || "");
+      if (webhookSecret && request.headers.get("X-Telegram-Bot-Api-Secret-Token") !== webhookSecret) {
+        return new Response("Forbidden", { status: 403 });
+      }
+      if (!env.BOT_DATA || typeof env.BOT_DATA.get !== "function" || typeof env.BOT_DATA.put !== "function") {
+        return new Response("Storage binding is unavailable", { status: 503 });
+      }
       const update = await request.json();
      const task = processUpdate(env, update, ctx).catch(error => {
   console.error("UPDATE ERROR DETAILS:", {
