@@ -5,3 +5,10 @@ compatibility_date = "2026-08-31"
 [[kv_namespaces]]
 binding = "BOT_DATA"
 id = "2a6b6864309e429f9451f461bc33aef3"
+[[durable_objects.bindings]]
+name = "MOVIE_DELETION"
+class_name = "MovieDeletionScheduler"
+
+[[migrations]]
+tag = "movie-deletion-v1"
+new_sqlite_classes = ["MovieDeletionScheduler"]
