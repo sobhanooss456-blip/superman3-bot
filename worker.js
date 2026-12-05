@@ -1,8 +1,9 @@
-const BOT_BUILD_ID = "superman-2026-12-05-menu-colors-notice-v1";
+const BOT_BUILD_ID = "superman-2026-12-05-photo-batch-per-button-colors-v3";
 const UPDATE_NOTICE_TEXT = "🎉 SUPER MAN has been updated!\n\nThank you for being with us. To explore the latest improvements and features, please send /start to the bot. We hope you enjoy the updated experience.";
 const USER_LAST_ACTIVE_WRITE_INTERVAL = 15 * 60 * 1000;
 const MOVIE_COOLDOWN = 0;
 const AUTO_DELETE_TIME = 40_000;
+const PHOTO_AUTO_DELETE_TIME = 10_000;
 const MOVIE_RECEIVE_LIMIT = 50;
 const MOVIE_PAGE_SIZE = 15;
 const USER_PAGE_SIZE = 15;
@@ -41,9 +42,167 @@ function keyboardButtonStyle(button) {
 }
 
 const BUTTON_COLOR_KEY = "settings:button_color";
+const BUTTON_COLOR_OVERRIDES_KEY = "settings:button_colors";
 const BUTTON_COLOR_STYLE = { blue: "primary", green: "success", red: "danger" };
-const BUTTON_COLOR_LABEL = { auto: "خودکار / رنگ‌های فعلی", blue: "🔵 آبی", green: "🟢 سبز", red: "🔴 قرمز" };
+const BUTTON_COLOR_LABEL = { auto: "خودکار / رنگ پیش‌فرض", blue: "🔵 آبی", green: "🟢 سبز", red: "🔴 قرمز" };
+const BUTTON_COLOR_TARGETS = [
+  { key: "get_movie", label: "🎬 دریافت ویدیو" },
+  { key: "submit_movie", label: "📤 ارسال ویدیو" },
+  { key: "change_language", label: "🌐 تغییر زبان" },
+  { key: "other_features", label: "✨ سایر امکانات" },
+  { key: "favorites", label: "❤️ علاقه‌مندی‌ها" },
+  { key: "request_movie", label: "📝 درخواست فیلم" },
+  { key: "invite", label: "👥 دعوت دوستان" },
+  { key: "advertise", label: "📢 تبلیغ" },
+  { key: "help", label: "🆘 راهنما" },
+  { key: "admin_panel", label: "👑 پنل مدیریت" },
+  { key: "menu_open", label: "☰ باز کردن منو" },
+  { key: "menu_close", label: "✖ بستن منو" },
+  { key: "back_main", label: "🔙 بازگشت به منوی اصلی" },
+  { key: "movie_again", label: "🔄 دریافت دوباره رسانه" },
+  { key: "movie_favorite_add", label: "➕ افزودن به علاقه‌مندی‌ها" },
+  { key: "movie_favorite_remove", label: "➖ حذف از علاقه‌مندی‌ها" },
+  { key: "movie_report", label: "🚫 گزارش رسانه" },
+  { key: "movie_category", label: "🎞 تغییر دسته‌بندی رسانه" },
+  { key: "movie_rating", label: "⭐ امتیازدهی" },
+  { key: "admin_movies", label: "🎞 مدیریت ویدیوها و عکس‌ها" },
+  { key: "admin_pending", label: "📥 رسانه‌های در انتظار" },
+  { key: "admin_movie_requests", label: "📝 درخواست‌های فیلم" },
+  { key: "admin_users", label: "👥 مدیریت کاربران" },
+  { key: "admin_stats", label: "📊 آمار" },
+  { key: "admin_backup", label: "💾 پشتیبان‌گیری" },
+  { key: "admin_health", label: "🩺 سلامت ربات" },
+  { key: "admin_categories", label: "📂 مدیریت دسته‌بندی‌ها" },
+  { key: "admin_ads", label: "📢 مدیریت تبلیغات" },
+  { key: "admin_announcement", label: "📣 ارسال اعلان" },
+  { key: "admin_requests", label: "🛡 درخواست‌های مدیریت" },
+  { key: "admin_manage_admins", label: "👤 مدیریت مدیران" },
+  { key: "admin_edit_help", label: "✏️ ویرایش راهنما" },
+  { key: "admin_group_commands", label: "👥 دستورات گروه" },
+  { key: "admin_stickers", label: "🎨 مدیریت استیکرها" },
+  { key: "admin_button_colors", label: "🎨 تنظیم رنگ دکمه‌ها" },
+  { key: "admin_update_image", label: "🖼 اطلاعیه تصویری" },
+  { key: "admin_other", label: "⚙️ سایر دکمه‌های مدیریت" },
+  { key: "pending_approve", label: "✅ تأیید رسانه" },
+  { key: "pending_reject", label: "❌ رد رسانه" },
+  { key: "pending_view", label: "👀 مشاهده رسانه ارسالی" },
+  { key: "membership_join", label: "📢 عضویت در کانال" },
+  { key: "membership_check", label: "✅ بررسی عضویت" },
+  { key: "archive_restart", label: "🔁 شروع دوباره آرشیو" },
+  { key: "favorite_view", label: "❤️ مشاهده علاقه‌مندی" },
+  { key: "admin_movie_list", label: "📚 فهرست رسانه‌ها" },
+  { key: "admin_movie_edit", label: "✏️ ویرایش رسانه" },
+  { key: "admin_movie_delete", label: "🗑 حذف رسانه" },
+  { key: "admin_movie_feature", label: "⭐ ویژه‌کردن رسانه" },
+  { key: "admin_movie_category", label: "📂 دسته‌بندی رسانه در مدیریت" },
+  { key: "admin_ad_approve", label: "✅ تأیید تبلیغ" },
+  { key: "admin_ad_reject", label: "❌ رد تبلیغ" },
+  { key: "admin_ad_edit", label: "✏️ ویرایش تبلیغ" },
+  { key: "admin_ad_delete", label: "🗑 حذف تبلیغ" },
+  { key: "admin_user_action", label: "👤 اقدامات مدیریت کاربر" },
+  { key: "admin_request_review", label: "🛡 بررسی درخواست مدیریت" },
+  { key: "group_get", label: "🎬 دریافت در گروه" },
+  { key: "group_submit", label: "📤 ارسال در گروه" },
+  { key: "group_help", label: "🆘 راهنمای گروه" },
+  { key: "request_vote", label: "🔥 رأی به درخواست فیلم" },
+  { key: "generic_back", label: "↩️ بازگشت در پنل‌ها" }
+];
 let buttonColorCache = { value: "auto", loadedAt: 0, pending: null };
+let buttonColorOverridesCache = { value: {}, loadedAt: 0, pending: null };
+
+function getButtonColorKey(button) {
+  const callback = String(button?.callback_data || "");
+  const callbackRules = [
+    [/^movie:again:/, "movie_again"],
+    [/^movie:fav:add:/, "movie_favorite_add"],
+    [/^movie:fav:remove:/, "movie_favorite_remove"],
+    [/^movie:report:/, "movie_report"],
+    [/^movie:rate:/, "movie_rating"],
+    [/^moviecat:/, "movie_category"],
+    [/^archive:restart$/, "archive_restart"],
+    [/^archive:/, "movie_again"],
+    [/^pending:approve:/, "pending_approve"],
+    [/^pending:reject:/, "pending_reject"],
+    [/^pending:view:/, "pending_view"],
+    [/^check_membership$/, "membership_check"],
+    [/^lang:/, "change_language"],
+    [/^favorite:view:/, "favorite_view"],
+    [/^adminmovie:list:/, "admin_movie_list"],
+    [/^adminmovie:view:/, "admin_movie_edit"],
+    [/^adminmovie:edit:/, "admin_movie_edit"],
+    [/^adminmovie:delete/, "admin_movie_delete"],
+    [/^adminmovie:featured:/, "admin_movie_feature"],
+    [/^adminmovie:(?:category|cats|togglecat):/, "admin_movie_category"],
+    [/^adminuser:/, "admin_user_action"],
+    [/^adminrequest:/, "admin_request_review"],
+    [/^ad:approve:/, "admin_ad_approve"],
+    [/^ad:reject:/, "admin_ad_reject"],
+    [/^ad:edit:/, "admin_ad_edit"],
+    [/^ad:delete:/, "admin_ad_delete"],
+    [/^ad:(?:resend|detail|list):/, "admin_ads"],
+    [/^group:get$/, "group_get"],
+    [/^group:submit$/, "group_submit"],
+    [/^group:help$/, "group_help"],
+    [/^request:vote:/, "request_vote"],
+    [/^menu:get$/, "get_movie"],
+    [/^menu:submit$/, "submit_movie"],
+    [/^menu:request$/, "request_movie"],
+    [/^menu:favorites$/, "favorites"],
+    [/^menu:invite$/, "invite"],
+    [/^menu:language$/, "change_language"],
+    [/^menu:other_features$/, "other_features"],
+    [/^menu:advertise$/, "advertise"],
+    [/^menu:help$/, "help"],
+    [/^menu:admin$/, "admin_panel"],
+    [/^admin:movies(?:$|:)/, "admin_movies"],
+    [/^admin:pending(?:$|:)/, "admin_pending"],
+    [/^admin:movie_requests(?:$|:)/, "admin_movie_requests"],
+    [/^admin:users(?:$|:)/, "admin_users"],
+    [/^admin:stats(?:$|:)/, "admin_stats"],
+    [/^admin:backup(?:$|:)/, "admin_backup"],
+    [/^admin:health(?:$|:)/, "admin_health"],
+    [/^admin:categories(?:$|:)/, "admin_categories"],
+    [/^admin:cat:/, "admin_categories"],
+    [/^admin:ads(?:$|:)/, "admin_ads"],
+    [/^admin:announcement(?:$|:)/, "admin_announcement"],
+    [/^admin:announcement_lang:/, "admin_announcement"],
+    [/^admin:requests(?:$|:)/, "admin_requests"],
+    [/^admin:manage_admins(?:$|:)/, "admin_manage_admins"],
+    [/^admin:(?:add_admin|remove_admin|cancel_pending_username)(?:$|:)/, "admin_manage_admins"],
+    [/^admin:edit_help(?:$|:)/, "admin_edit_help"],
+    [/^admin:group_commands(?:$|:)/, "admin_group_commands"],
+    [/^admin:stickers(?:$|:)/, "admin_stickers"],
+    [/^admin:sticker_set:/, "admin_stickers"],
+    [/^admin:button_colors(?:$|:)/, "admin_button_colors"],
+    [/^admin:button_color_(?:target|set):/, "admin_button_colors"],
+    [/^admin:update_image(?:$|:)/, "admin_update_image"],
+    [/^admin:panel:refresh$/, "admin_other"],
+    [/^admin:panel$|^admin:back$/, "admin_panel"],
+    [/^menu:open$/, "menu_open"]
+  ];
+  for (const [pattern, key] of callbackRules) if (pattern.test(callback)) return key;
+  if (callback) {
+    if (/^(?:back|cancel|close|admin:)/.test(callback)) return "admin_other";
+  }
+
+  const text = String(button?.text || "").trim();
+  // The channel join URL is also a 📢 button, but it is distinct from advertising.
+  if (button?.url && /t\.me\//i.test(String(button.url))) return "membership_join";
+  if (text.startsWith("🎬")) return "get_movie";
+  if (text.startsWith("📤")) return "submit_movie";
+  if (text.startsWith("🌐")) return "change_language";
+  if (text.startsWith("✨")) return "other_features";
+  if (text.startsWith("❤️")) return "favorites";
+  if (text.startsWith("📝")) return "request_movie";
+  if (text.startsWith("👥")) return "invite";
+  if (text.startsWith("📢")) return "advertise";
+  if (text.startsWith("🆘")) return "help";
+  if (text.startsWith("👑")) return "admin_panel";
+  if (/^(?:☰|📋)/u.test(text)) return "menu_open";
+  if (/^(?:✖|⚫)/u.test(text)) return "menu_close";
+  if (/^(?:🔙|⬅️|↩️)/u.test(text) || /(?:Back to Main Menu|بازگشت به منوی اصلی)/i.test(text)) return "back_main";
+  return null;
+}
 
 async function getGlobalButtonColor(env) {
   if (Date.now() - buttonColorCache.loadedAt < 15_000) return buttonColorCache.value;
@@ -62,29 +221,62 @@ async function getGlobalButtonColor(env) {
   }
 }
 
+async function getButtonColorOverrides(env) {
+  if (Date.now() - buttonColorOverridesCache.loadedAt < 15_000) return buttonColorOverridesCache.value;
+  if (buttonColorOverridesCache.pending) return await buttonColorOverridesCache.pending;
+  buttonColorOverridesCache.pending = (async () => {
+    const stored = await env.BOT_DATA.get(BUTTON_COLOR_OVERRIDES_KEY).catch(() => null);
+    let parsed = {};
+    try { parsed = stored ? JSON.parse(stored) : {}; } catch { parsed = {}; }
+    const allowedKeys = new Set(BUTTON_COLOR_TARGETS.map(item => item.key));
+    const clean = {};
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      for (const [key, color] of Object.entries(parsed)) {
+        if (allowedKeys.has(key) && ["blue", "green", "red"].includes(color)) clean[key] = color;
+      }
+    }
+    buttonColorOverridesCache.value = clean;
+    buttonColorOverridesCache.loadedAt = Date.now();
+    return clean;
+  })();
+  try {
+    return await buttonColorOverridesCache.pending;
+  } finally {
+    buttonColorOverridesCache.pending = null;
+  }
+}
+
+function setCachedButtonColorOverrides(value) {
+  buttonColorOverridesCache.value = value && typeof value === "object" ? value : {};
+  buttonColorOverridesCache.loadedAt = Date.now();
+  buttonColorOverridesCache.pending = null;
+}
+
 function setCachedGlobalButtonColor(value) {
   buttonColorCache.value = ["auto", "blue", "green", "red"].includes(value) ? value : "auto";
   buttonColorCache.loadedAt = Date.now();
   buttonColorCache.pending = null;
 }
 
-function colorizeKeyboardRows(rows, globalColor = "auto") {
+function colorizeKeyboardRows(rows, globalColor = "auto", overrides = {}) {
   if (!Array.isArray(rows)) return rows;
   return rows.map(row => Array.isArray(row) ? row.map(button => {
     const styled = keyboardButtonStyle(button);
-    if (!globalColor || globalColor === "auto" || !BUTTON_COLOR_STYLE[globalColor]) return styled;
-    return { ...styled, style: BUTTON_COLOR_STYLE[globalColor] };
+    const key = getButtonColorKey(button);
+    const selected = (key && overrides[key]) || globalColor;
+    if (!selected || selected === "auto" || !BUTTON_COLOR_STYLE[selected]) return styled;
+    return { ...styled, style: BUTTON_COLOR_STYLE[selected] };
   }) : row);
 }
 
-function colorizeReplyMarkup(markup, globalColor = "auto") {
+function colorizeReplyMarkup(markup, globalColor = "auto", overrides = {}) {
   if (!markup || typeof markup !== "object") return markup;
   const result = { ...markup };
   if (Array.isArray(result.inline_keyboard)) {
-    result.inline_keyboard = colorizeKeyboardRows(result.inline_keyboard, globalColor);
+    result.inline_keyboard = colorizeKeyboardRows(result.inline_keyboard, globalColor, overrides);
   }
   if (Array.isArray(result.keyboard)) {
-    result.keyboard = colorizeKeyboardRows(result.keyboard, globalColor);
+    result.keyboard = colorizeKeyboardRows(result.keyboard, globalColor, overrides);
   }
   return result;
 }
@@ -98,8 +290,11 @@ async function telegram(env, method, data = {}) {
   const globalButtonColor = data.reply_markup
     ? await getGlobalButtonColor(env).catch(() => "auto")
     : "auto";
+  const buttonOverrides = data.reply_markup
+    ? await getButtonColorOverrides(env).catch(() => ({}))
+    : {};
   const payload = data.reply_markup
-    ? { ...data, reply_markup: colorizeReplyMarkup(data.reply_markup, globalButtonColor) }
+    ? { ...data, reply_markup: colorizeReplyMarkup(data.reply_markup, globalButtonColor, buttonOverrides) }
     : data;
 
   const response = await fetch(
@@ -302,7 +497,7 @@ const TEXT = {
     notMember: "❌ هنوز عضو کانال نشده‌اید.",
     movieEmpty: "📭 فعلاً هیچ فیلمی در آرشیو وجود ندارد.",
     wait: "⏳ لطفاً {n} ثانیه صبر کنید.",
-    sendPrompt: "📤 فیلم خود را ارسال کنید.\n\n🛡️ فیلم قبل از انتشار توسط تیم بررسی می‌شود.",
+    sendPrompt: "📤 عکس یا ویدیو را اینجا ارسال کنید. می‌توانید چند فایل را پشت‌سرهم بفرستید.\n\n🛡️ هر فایل پیش از انتشار بررسی می‌شود. برای پایان /cancel را بفرستید.",
     movieReceived: "✅ فیلم شما دریافت شد و برای بررسی ارسال شد.",
     requestPrompt: "📝 نام فیلم موردنظر را ارسال کنید.",
     requestSaved: "✅ درخواست فیلم ثبت شد.",
@@ -386,7 +581,7 @@ const TEXT = {
     notMember: "❌ You are not a channel member yet.",
     movieEmpty: "📭 No movies are available right now.",
     wait: "⏳ Please wait {n} seconds.",
-    sendPrompt: "📤 Send your movie here.\n\n🛡️ It will be reviewed before publication.",
+    sendPrompt: "📤 Send a photo or video here. You can send several items one after another.\n\n🛡️ Each item will be reviewed before publication. Send /cancel to finish.",
     movieReceived: "✅ Your movie was received and sent for review.",
     requestPrompt: "📝 Send the movie name you want.",
     requestSaved: "✅ Movie request saved.",
@@ -1060,6 +1255,37 @@ function langOf(user) {
   return normalizeLanguage(user?.language);
 }
 
+const MEDIA_SUBMIT_PROMPTS = {
+  fa: "📤 عکس یا ویدیو را اینجا ارسال کنید. می‌توانید چند فایل را پشت‌سرهم بفرستید.\n\n🛡️ هر فایل پیش از انتشار بررسی می‌شود. برای پایان /cancel را بفرستید.",
+  en: "📤 Send a photo or video here. You can send several items one after another.\n\n🛡️ Each item will be reviewed before publication. Send /cancel when finished.",
+  es: "📤 Envía una foto o un video aquí. Puedes enviar varios elementos seguidos.\n\n🛡️ Cada elemento se revisará antes de publicarse. Envía /cancel al terminar.",
+  tr: "📤 Buraya fotoğraf veya video gönderin. Birden fazla dosyayı art arda gönderebilirsiniz.\n\n🛡️ Her dosya yayınlanmadan önce incelenir. Bitirmek için /cancel gönderin.",
+  ar: "📤 أرسل صورة أو فيديو هنا. يمكنك إرسال عدة ملفات واحداً تلو الآخر.\n\n🛡️ ستتم مراجعة كل ملف قبل النشر. أرسل /cancel عند الانتهاء.",
+  ru: "📤 Отправьте сюда фото или видео. Можно отправить несколько файлов подряд.\n\n🛡️ Каждый файл будет проверен перед публикацией. Отправьте /cancel, когда закончите.",
+  fr: "📤 Envoyez une photo ou une vidéo ici. Vous pouvez envoyer plusieurs fichiers à la suite.\n\n🛡️ Chaque fichier sera vérifié avant publication. Envoyez /cancel pour terminer.",
+  de: "📤 Sende hier ein Foto oder Video. Du kannst mehrere Dateien nacheinander senden.\n\n🛡️ Jede Datei wird vor der Veröffentlichung geprüft. Sende /cancel, wenn du fertig bist.",
+  nl: "📤 Stuur hier een foto of video. Je kunt meerdere bestanden achter elkaar sturen.\n\n🛡️ Elk bestand wordt gecontroleerd voordat het wordt gepubliceerd. Stuur /cancel wanneer je klaar bent.",
+  zh: "📤 请在这里发送照片或视频。你可以连续发送多个文件。\n\n🛡️ 每个文件都会在发布前审核。完成后发送 /cancel。",
+  ko: "📤 여기에 사진이나 동영상을 보내세요. 여러 파일을 연속으로 보낼 수 있습니다.\n\n🛡️ 각 파일은 게시 전에 검토됩니다. 완료되면 /cancel을 보내세요.",
+  ja: "📤 ここに写真または動画を送信してください。複数のファイルを続けて送信できます。\n\n🛡️ 各ファイルは公開前に確認されます。終了したら /cancel を送信してください。",
+  hi: "📤 यहाँ फ़ोटो या वीडियो भेजें। आप लगातार कई फ़ाइलें भेज सकते हैं।\n\n🛡️ हर फ़ाइल प्रकाशित होने से पहले जाँची जाएगी। पूरा होने पर /cancel भेजें।",
+  ur: "📤 یہاں تصویر یا ویڈیو بھیجیں۔ آپ ایک کے بعد ایک کئی فائلیں بھیج سکتے ہیں۔\n\n🛡️ ہر فائل شائع ہونے سے پہلے جانچی جائے گی۔ مکمل ہونے پر /cancel بھیجیں۔",
+  id: "📤 Kirim foto atau video di sini. Anda dapat mengirim beberapa file secara berurutan.\n\n🛡️ Setiap file akan ditinjau sebelum dipublikasikan. Kirim /cancel jika selesai.",
+  pt: "📤 Envie uma foto ou vídeo aqui. Você pode enviar vários arquivos seguidos.\n\n🛡️ Cada arquivo será analisado antes da publicação. Envie /cancel quando terminar.",
+  it: "📤 Invia qui una foto o un video. Puoi inviare più file uno dopo l'altro.\n\n🛡️ Ogni file sarà controllato prima della pubblicazione. Invia /cancel quando hai finito.",
+  sw: "📤 Tuma picha au video hapa. Unaweza kutuma faili kadhaa mfululizo.\n\n🛡️ Kila faili litakaguliwa kabla ya kuchapishwa. Tuma /cancel ukimaliza.",
+  am: "📤 እዚህ ፎቶ ወይም ቪዲዮ ይላኩ። ብዙ ፋይሎችን ተከታትለው መላክ ይችላሉ።\n\n🛡️ እያንዳንዱ ፋይል ከመታተሙ በፊት ይመረመራል። ሲጨርሱ /cancel ይላኩ።",
+  af: "📤 Stuur hier 'n foto of video. Jy kan verskeie lêers agtereenvolgens stuur.\n\n🛡️ Elke lêer word nagegaan voordat dit gepubliseer word. Stuur /cancel wanneer jy klaar is.",
+  he: "📤 שלחו כאן תמונה או סרטון. ניתן לשלוח כמה קבצים ברצף.\n\n🛡️ כל קובץ ייבדק לפני הפרסום. שלחו /cancel לסיום.",
+  uk: "📤 Надішліть сюди фото або відео. Можна надсилати кілька файлів поспіль.\n\n🛡️ Кожен файл буде перевірено перед публікацією. Надішліть /cancel після завершення.",
+  uz: "📤 Bu yerga rasm yoki video yuboring. Bir nechta faylni ketma-ket yuborishingiz mumkin.\n\n🛡️ Har bir fayl e’lon qilinishidan oldin tekshiriladi. Tugatgach /cancel yuboring.",
+  az: "📤 Buraya şəkil və ya video göndərin. Ardıcıl bir neçə fayl göndərə bilərsiniz.\n\n🛡️ Hər fayl yayımlanmadan əvvəl yoxlanılır. Bitirdikdə /cancel göndərin."
+};
+
+function mediaSendPrompt(user) {
+  return MEDIA_SUBMIT_PROMPTS[langOf(user)] || MEDIA_SUBMIT_PROMPTS.en;
+}
+
 function tr(userOrLang, key) {
   const language = normalizeLanguage(typeof userOrLang === "string" ? userOrLang : langOf(userOrLang));
   return (TEXT[language] && TEXT[language][key]) || TEXT.en[key] || TEXT.fa[key] || key;
@@ -1124,13 +1350,15 @@ function otherFeaturesMenu(language, isAdmin = false) {
   const rows = [
     [
       { text: menuButtonText(language, "favorites") },
-      { text: menuButtonText(language, "requestMovie") },
+      { text: menuButtonText(language, "requestMovie") }
+    ],
+    [
+      { text: menuButtonText(language, "advertise") },
       { text: menuButtonText(language, "invite") }
     ],
     [
-      { text: menuButtonText(language, "help") },
-      { text: menuButtonText(language, "advertise") },
-      { text: tr(language, "backMain"), style: "primary" }
+      { text: tr(language, "backMain"), style: "primary" },
+      { text: menuButtonText(language, "help") }
     ]
   ];
   if (isAdmin) rows.push([{ text: menuButtonText(language, "admin") }]);
@@ -1643,13 +1871,89 @@ async function recordUniqueView(env, user, movieId) {
   return true;
 }
 
-async function recordHistory(env, user, movieId) {
+function isPhotoMedia(media) {
+  return String(media?.type || "") === "photo";
+}
+
+function mediaDeleteDelay(media) {
+  return isPhotoMedia(media) ? PHOTO_AUTO_DELETE_TIME : AUTO_DELETE_TIME;
+}
+
+const PHOTO_DELETE_NOTICE = {
+  fa: "⏱ این عکس پس از ۱۰ ثانیه حذف می‌شود.", en: "⏱ This photo will be deleted after 10 seconds.",
+  es: "⏱ Esta foto se eliminará en 10 segundos.", tr: "⏱ Bu fotoğraf 10 saniye sonra silinecek.",
+  ar: "⏱ سيتم حذف هذه الصورة بعد 10 ثوانٍ.", ru: "⏱ Это фото будет удалено через 10 секунд.",
+  fr: "⏱ Cette photo sera supprimée dans 10 secondes.", de: "⏱ Dieses Foto wird nach 10 Sekunden gelöscht.",
+  nl: "⏱ Deze foto wordt na 10 seconden verwijderd.", zh: "⏱ 此照片将在 10 秒后删除。",
+  ko: "⏱ 이 사진은 10초 후 삭제됩니다.", ja: "⏱ この写真は10秒後に削除されます。",
+  hi: "⏱ यह फ़ोटो 10 सेकंड बाद हटा दी जाएगी।", ur: "⏱ یہ تصویر 10 سیکنڈ بعد حذف ہو جائے گی۔",
+  id: "⏱ Foto ini akan dihapus setelah 10 detik.", pt: "⏱ Esta foto será apagada após 10 segundos.",
+  it: "⏱ Questa foto verrà eliminata dopo 10 secondi.", sw: "⏱ Picha hii itafutwa baada ya sekunde 10.",
+  am: "⏱ ይህ ፎቶ ከ10 ሰከንድ በኋላ ይሰረዛል።", af: "⏱ Hierdie foto word ná 10 sekondes verwyder.",
+  he: "⏱ התמונה תימחק לאחר 10 שניות.", uk: "⏱ Це фото буде видалено через 10 секунд.",
+  uz: "⏱ Bu surat 10 soniyadan keyin o‘chiriladi.", az: "⏱ Bu şəkil 10 saniyədən sonra silinəcək."
+};
+const PHOTO_DELETED_TEXT = {
+  fa: "🗑️ عکس حذف شد. برای دریافت دوباره، دکمه زیر را بزنید.",
+  en: "🗑️ The photo was deleted. Tap below to receive it again.",
+  es: "🗑️ La foto se eliminó. Pulsa abajo para recibirla de nuevo.",
+  tr: "🗑️ Fotoğraf silindi. Yeniden almak için aşağıya dokunun.",
+  ar: "🗑️ تم حذف الصورة. اضغط أدناه لاستلامها مجدداً.",
+  ru: "🗑️ Фото удалено. Нажмите ниже, чтобы получить его снова.",
+  fr: "🗑️ La photo a été supprimée. Appuyez ci-dessous pour la recevoir à nouveau.",
+  de: "🗑️ Das Foto wurde gelöscht. Tippe unten, um es erneut zu erhalten.",
+  nl: "🗑️ De foto is verwijderd. Tik hieronder om deze opnieuw te ontvangen.",
+  zh: "🗑️ 照片已删除。点击下方按钮即可再次接收。",
+  ko: "🗑️ 사진이 삭제되었습니다. 아래 버튼을 눌러 다시 받으세요.",
+  ja: "🗑️ 写真が削除されました。下のボタンを押すともう一度受け取れます。",
+  hi: "🗑️ फ़ोटो हटा दी गई है। इसे फिर से पाने के लिए नीचे टैप करें।",
+  ur: "🗑️ تصویر حذف کر دی گئی۔ دوبارہ حاصل کرنے کے لیے نیچے بٹن دبائیں۔",
+  id: "🗑️ Foto telah dihapus. Ketuk tombol di bawah untuk menerimanya lagi.",
+  pt: "🗑️ A foto foi apagada. Toque abaixo para recebê-la novamente.",
+  it: "🗑️ La foto è stata eliminata. Tocca qui sotto per riceverla di nuovo.",
+  sw: "🗑️ Picha imefutwa. Gusa kitufe kilicho hapa chini ili kuipokea tena.",
+  am: "🗑️ ፎቶው ተሰርዟል። እንደገና ለማግኘት ከታች ያለውን ቁልፍ ይጫኑ።",
+  af: "🗑️ Die foto is uitgevee. Tik hieronder om dit weer te ontvang.",
+  he: "🗑️ התמונה נמחקה. לחצו למטה כדי לקבל אותה שוב.",
+  uk: "🗑️ Фото видалено. Натисніть нижче, щоб отримати його знову.",
+  uz: "🗑️ Surat o‘chirildi. Uni qayta olish uchun quyidagi tugmani bosing.",
+  az: "🗑️ Şəkil silindi. Yenidən almaq üçün aşağıdakı düyməyə toxunun."
+};
+const PHOTO_RESEND_TEXT = {
+  fa: "🔄 دریافت دوباره عکس", en: "🔄 Get the photo again", es: "🔄 Recibir la foto otra vez",
+  tr: "🔄 Fotoğrafı tekrar al", ar: "🔄 استلام الصورة مجدداً", ru: "🔄 Получить фото снова",
+  fr: "🔄 Recevoir la photo à nouveau", de: "🔄 Foto erneut erhalten", nl: "🔄 Foto opnieuw ontvangen",
+  zh: "🔄 再次获取照片", ko: "🔄 사진 다시 받기", ja: "🔄 写真をもう一度受け取る",
+  hi: "🔄 फ़ोटो फिर से पाएँ", ur: "🔄 تصویر دوبارہ حاصل کریں", id: "🔄 Dapatkan foto lagi",
+  pt: "🔄 Receber a foto novamente", it: "🔄 Ricevi di nuovo la foto", sw: "🔄 Pokea picha tena",
+  am: "🔄 ፎቶውን እንደገና ይቀበሉ", af: "🔄 Kry die foto weer", he: "🔄 קבלו את התמונה שוב",
+  uk: "🔄 Отримати фото знову", uz: "🔄 Suratni qayta olish", az: "🔄 Şəkli yenidən al"
+};
+
+function mediaDeleteNotice(user, media) {
+  if (isPhotoMedia(media)) return PHOTO_DELETE_NOTICE[langOf(user)] || PHOTO_DELETE_NOTICE.en;
+  return tr(user, "deleteNotice");
+}
+
+function mediaDeletedText(user, media) {
+  if (isPhotoMedia(media)) return PHOTO_DELETED_TEXT[langOf(user)] || PHOTO_DELETED_TEXT.en;
+  return tr(user, "deleted");
+}
+
+function mediaResendText(user, media) {
+  if (isPhotoMedia(media)) return PHOTO_RESEND_TEXT[langOf(user)] || PHOTO_RESEND_TEXT.en;
+  return tr(user, "resend");
+}
+
+async function recordHistory(env, user, media) {
+  const movieId = typeof media === "object" ? media.id : media;
   const cutoff = now() - HISTORY_TTL;
   user.history = (Array.isArray(user.history) ? user.history : [])
     .filter(item => Number(item.at || 0) >= cutoff && String(item.movie_id) !== String(movieId));
-  user.history.unshift({ movie_id: String(movieId), at: now() });
+  user.history.unshift({ movie_id: String(movieId), at: now(), type: isPhotoMedia(media) ? "photo" : "video" });
   user.history = user.history.slice(0, 100);
-  user.movies_received = Number(user.movies_received || 0) + 1;
+  // The 50-item quota counts video deliveries only. Photos never consume it.
+  if (!isPhotoMedia(media)) user.movies_received = Number(user.movies_received || 0) + 1;
   user.last_active = now();
   await saveUser(env, user);
 }
@@ -1685,7 +1989,7 @@ async function buildMovieCaption(env, movie, user, { includeDeleteNotice = true,
   const captionContent = lines.join("\n");
   if (!includeDeleteNotice) return captionContent.slice(0, 1024);
   // Keep the 40-second warning visible even when the submitted movie has a long caption.
-  const notice = tr(user, "deleteNotice");
+  const notice = mediaDeleteNotice(user, movie);
   const maxBaseLength = Math.max(0, 1024 - notice.length - 2);
   return `${captionContent.slice(0, maxBaseLength)}\n\n${notice}`;
 }
@@ -1724,6 +2028,7 @@ async function sendRawMovie(env, chatId, movie, replyMarkup = null) {
     ...(typeof movie.caption === "string" && movie.caption.trim() ? { caption: movie.caption } : {}),
     ...(replyMarkup ? { reply_markup: replyMarkup } : {})
   };
+  if (movie.type === "photo") return await telegram(env, "sendPhoto", { ...data, photo: movie.file_id });
   if (movie.type === "document") return await telegram(env, "sendDocument", { ...data, document: movie.file_id });
   return await telegram(env, "sendVideo", { ...data, video: movie.file_id });
 }
@@ -1791,7 +2096,7 @@ async function sendUserMovie(env, chatId, movie, user, ctx) {
     await sendMembershipMessage(env, chatId, langOf(user));
     return null;
   }
-  if (await enforceMovieReceiveLimit(env, chatId, user)) return null;
+  if (!isPhotoMedia(movie) && await enforceMovieReceiveLimit(env, chatId, user)) return null;
 
   const caption = await buildMovieCaption(env, movie, user);
   const markup = await movieKeyboard(env, user, movie.id);
@@ -1800,7 +2105,7 @@ async function sendUserMovie(env, chatId, movie, user, ctx) {
 
   const receivedBefore = Number(user.movies_received || 0);
   await markMovieSeen(env, user.id, movie);
-  await recordHistory(env, user, movie.id);
+  await recordHistory(env, user, movie);
   await recordUniqueView(env, user, movie.id);
 
   const receivedAfter = Number(user.movies_received || 0);
@@ -1840,7 +2145,9 @@ async function sendUserMovie(env, chatId, movie, user, ctx) {
       chat_id: chatId,
       message_id: messageId,
       movie_id: String(movie.id),
-      user_id: String(user.id)
+      user_id: String(user.id),
+      media_type: isPhotoMedia(movie) ? "photo" : "video",
+      delete_after_ms: mediaDeleteDelay(movie)
     });
   } catch (error) {
     console.error("Movie deletion scheduling error:", error);
@@ -1940,8 +2247,6 @@ async function getMovieForUser(env, chatId, user, ctx) {
     return;
   }
 
-  if (await enforceMovieReceiveLimit(env, chatId, user)) return;
-
   const selectedCategory = String(user.movie_category || "");
   let selectedCategoryValid = MOVIE_CATEGORIES.has(selectedCategory);
   if (!selectedCategoryValid && isCustomCategoryId(selectedCategory)) {
@@ -1989,7 +2294,16 @@ async function getMovieForUser(env, chatId, user, ctx) {
     return;
   }
 
-  const movie = unseen[Math.floor(Math.random() * unseen.length)];
+  let availableMedia = unseen;
+  if (!isMainAdmin(env, user.id) && movieLimitIsDue(user)) {
+    // Once the video quota is reached, photos remain available and do not unlock or consume video quota.
+    availableMedia = unseen.filter(item => isPhotoMedia(item));
+    if (!availableMedia.length) {
+      await enforceMovieReceiveLimit(env, chatId, user);
+      return;
+    }
+  }
+  const movie = availableMedia[Math.floor(Math.random() * availableMedia.length)];
   const sent = await sendUserMovie(env, chatId, movie, user, ctx);
   if (sent?.ok && !unlimited) {
     await env.BOT_DATA.put(cooldownKey, String(now()), { expirationTtl: 60 });
@@ -2134,7 +2448,12 @@ async function saveSubmittedMovie(env, message, user) {
   let type = null;
   let fileId = null;
   let fileUniqueId = null;
-  if (message.video?.file_id) {
+  if (Array.isArray(message.photo) && message.photo.length) {
+    type = "photo";
+    const photo = message.photo[message.photo.length - 1];
+    fileId = photo.file_id;
+    fileUniqueId = photo.file_unique_id || null;
+  } else if (message.video?.file_id) {
     type = "video";
     fileId = message.video.file_id;
     fileUniqueId = message.video.file_unique_id || null;
@@ -2147,6 +2466,7 @@ async function saveSubmittedMovie(env, message, user) {
   if (!fileId) return null;
 
   const forLimitUnlock =
+    type !== "photo" &&
     !isMainAdmin(env, user.id) &&
     movieLimitIsDue(user);
 
@@ -2173,7 +2493,7 @@ async function saveSubmittedMovie(env, message, user) {
 async function sendSubmittedMovieToAdmin(env, adminId, movie) {
   await telegram(env, "sendMessage", {
     chat_id: adminId,
-    text: `${movie.for_limit_unlock ? "🔓 درخواست برداشتن محدودیت دریافت فیلم\n\n" : "📥 فیلم جدید برای بررسی\n\n"}👤 کاربر: ${movie.user_id}\n🕐 ${movie.added_at}`,
+    text: `${movie.for_limit_unlock ? "🔓 درخواست برداشتن محدودیت دریافت فیلم\n\n" : movie.type === "photo" ? "🖼 عکس جدید برای بررسی\n\n" : "📥 ویدیوی جدید برای بررسی\n\n"}👤 کاربر: ${movie.user_id}\n🕐 ${movie.added_at}`,
     reply_markup: {
       inline_keyboard: [
         [{ text: "👀 مشاهده", callback_data: `pending:view:${movie.id}` }],
@@ -2195,7 +2515,9 @@ async function handleSubmittedMovie(env, message) {
     return;
   }
 
+  const isSubmittedPhoto = Array.isArray(message.photo) && message.photo.length > 0;
   const limitUnlockRequired =
+    !isSubmittedPhoto &&
     !isMainAdmin(env, user.id) &&
     movieLimitIsDue(user);
 
@@ -2216,9 +2538,16 @@ async function handleSubmittedMovie(env, message) {
     user.movie_limit_pending_id = String(movie.id);
     await saveUser(env, user);
   }
+  const receivedText = movie.for_limit_unlock
+    ? tr(user, "limitVideoSubmitted")
+    : langOf(user) === "fa"
+      ? `✅ ${movie.type === "photo" ? "عکس" : "ویدیو"} دریافت شد و برای بررسی ارسال شد.\nمی‌توانید فایل بعدی را هم بفرستید؛ برای پایان /cancel را ارسال کنید.`
+      : langOf(user) === "en"
+        ? `✅ Your ${movie.type === "photo" ? "photo" : "video"} was received and sent for review.\nYou can send the next item without opening the menu again. Send /cancel when finished.`
+        : `${tr(user, "movieReceived")}\n\nYou can send another item without opening the menu again. Send /cancel when finished.`;
   await telegram(env, "sendMessage", {
     chat_id: message.chat.id,
-    text: tr(user, movie.for_limit_unlock ? "limitVideoSubmitted" : "movieReceived")
+    text: receivedText
   });
   await Promise.all(getMainAdminIds(env).map(adminId => sendSubmittedMovieToAdmin(env, adminId, movie).catch(error => {
     console.error("Submitted movie notification error:", adminId, error);
@@ -2282,7 +2611,7 @@ async function showPendingList(env, chatId) {
   for (const [index, movie] of list.entries()) {
     await telegram(env, "sendMessage", {
       chat_id: chatId,
-      text: `📥 فیلم شماره ${index + 1}\n\n👤 کاربر: ${movie.user_id}\n🕐 ${movie.added_at || "-"}`,
+      text: `📥 ${movie.type === "photo" ? "عکس" : "ویدیو"} شماره ${index + 1}\n\n👤 کاربر: ${movie.user_id}\n🕐 ${movie.added_at || "-"}`,
       reply_markup: {
         inline_keyboard: [
           [{ text: "👀 مشاهده", callback_data: `pending:view:${movie.id}` }],
@@ -2315,7 +2644,7 @@ function movieListKeyboard(movies, page, filter = "all") {
   ];
   rows.push(...movies.slice(start, start + MOVIE_PAGE_SIZE).map((movie, index) => ([
     {
-      text: `${movie.featured ? "⭐" : "🎬"} ${adminMovieCategoryLabel(normalizeMovieCategory(movie.category))} · فیلم ${start + index + 1}`,
+      text: `${movie.featured ? "⭐" : movie.type === "photo" ? "🖼" : "🎬"} ${adminMovieCategoryLabel(normalizeMovieCategory(movie.category))} · ${movie.type === "photo" ? "عکس" : "ویدیو"} ${start + index + 1}`,
       callback_data: `adminmovie:view:${movie.id}:${safePage}`
     },
     {
@@ -2984,18 +3313,50 @@ async function updateMovieCategoryToggle(env, callback, movieId, categoryId, pag
 
 async function showButtonColorSettings(env, chatId) {
   const current = await getGlobalButtonColor(env);
+  const overrides = await getButtonColorOverrides(env);
+  const rows = [
+    [
+      { text: "🔵 رنگ عمومی: آبی", callback_data: "admin:button_color_set:blue", style: "primary" },
+      { text: "🟢 سبز", callback_data: "admin:button_color_set:green", style: "success" },
+      { text: "🔴 قرمز", callback_data: "admin:button_color_set:red", style: "danger" }
+    ],
+    [{ text: "🔄 بازگشت رنگ عمومی به حالت خودکار", callback_data: "admin:button_color_set:auto" }],
+    ...Array.from({ length: Math.ceil(BUTTON_COLOR_TARGETS.length / 2) }, (_, index) => {
+      const pair = BUTTON_COLOR_TARGETS.slice(index * 2, index * 2 + 2);
+      return pair.map(item => ({
+        text: `${item.label} · ${BUTTON_COLOR_LABEL[overrides[item.key] || "auto"]}`,
+        callback_data: `admin:button_color_target:${item.key}`
+      }));
+    }),
+    [{ text: "🔙 پنل مدیریت", callback_data: "admin:panel" }]
+  ];
   await telegram(env, "sendMessage", {
     chat_id: chatId,
-    text: `🎨 تنظیم رنگ دکمه‌های ربات\n\nرنگ فعلی: ${BUTTON_COLOR_LABEL[current] || BUTTON_COLOR_LABEL.auto}\n\nرنگ انتخاب‌شده برای تمام دکمه‌های ربات و همه کاربران اعمال می‌شود. گزینه «خودکار» رنگ‌بندی فعلی دکمه‌ها و دسته‌بندی‌ها را برمی‌گرداند.`,
+    text: `🎨 تنظیم رنگ دکمه‌ها\n\nرنگ عمومی فعلی: ${BUTTON_COLOR_LABEL[current] || BUTTON_COLOR_LABEL.auto}\n\nاز فهرست زیر یک دکمه را انتخاب کنید تا رنگ همان دکمه را جداگانه تغییر دهید. رنگ اختصاصی هر دکمه بر رنگ عمومی اولویت دارد و برای همه کاربران اعمال می‌شود.`,
+    reply_markup: { inline_keyboard: rows }
+  });
+}
+
+async function showButtonColorPicker(env, chatId, targetKey) {
+  const target = BUTTON_COLOR_TARGETS.find(item => item.key === targetKey);
+  if (!target) {
+    await telegram(env, "sendMessage", { chat_id: chatId, text: "❌ دکمه موردنظر پیدا نشد." });
+    return;
+  }
+  const overrides = await getButtonColorOverrides(env);
+  const current = overrides[targetKey] || "auto";
+  await telegram(env, "sendMessage", {
+    chat_id: chatId,
+    text: `🎨 رنگ دکمه «${target.label}»\n\nرنگ فعلی: ${BUTTON_COLOR_LABEL[current] || BUTTON_COLOR_LABEL.auto}\nیک رنگ انتخاب کنید:`,
     reply_markup: {
       inline_keyboard: [
         [
-          { text: "🔵 آبی", callback_data: "admin:button_color_set:blue", style: "primary" },
-          { text: "🟢 سبز", callback_data: "admin:button_color_set:green", style: "success" },
-          { text: "🔴 قرمز", callback_data: "admin:button_color_set:red", style: "danger" }
+          { text: "🔵 آبی", callback_data: `admin:button_color_set:${targetKey}:blue`, style: "primary" },
+          { text: "🟢 سبز", callback_data: `admin:button_color_set:${targetKey}:green`, style: "success" },
+          { text: "🔴 قرمز", callback_data: `admin:button_color_set:${targetKey}:red`, style: "danger" }
         ],
-        [{ text: "🔄 بازگشت به رنگ‌بندی خودکار", callback_data: "admin:button_color_set:auto" }],
-        [{ text: "🔙 پنل مدیریت", callback_data: "admin:panel" }]
+        [{ text: "↩️ استفاده از رنگ عمومی", callback_data: `admin:button_color_set:${targetKey}:auto` }],
+        [{ text: "🔙 فهرست همه دکمه‌ها", callback_data: "admin:button_colors" }]
       ]
     }
   });
@@ -3021,45 +3382,54 @@ async function showAdminPanel(env, chatId, user) {
   const textForPanel = mainAdmin
     ? text
     : "🛡️ LIMITED ADMIN PANEL\n\nYou can review submitted movies and view movie requests. Other management settings are reserved for main admins.";
-  const buttons = mainAdmin ? [
-    [
-      { text: tr(user, "adminMoviesButton"), callback_data: "admin:movies" },
-      { text: tr(user, "adminPendingButton"), callback_data: "admin:pending" },
-      { text: tr(user, "adminMovieRequestsButton"), callback_data: "admin:movie_requests" }
-    ],
-    [
-      { text: tr(user, "adminUsersButton"), callback_data: "admin:users" },
-      { text: tr(user, "adminStatsButton"), callback_data: "admin:stats" },
-      { text: tr(user, "adminBackupButton"), callback_data: "admin:backup" }
-    ],
-    [
-      { text: tr(user, "adminHealthButton"), callback_data: "admin:health" },
-      { text: "📂 مدیریت دسته‌بندی‌ها", callback_data: "admin:categories" },
-      { text: tr(user, "adminAdsButton"), callback_data: "admin:ads" }
-    ],
-    [
-      { text: tr(user, "announcementButton"), callback_data: "admin:announcement" },
-      { text: tr(user, "adminRequestsButton"), callback_data: "admin:requests" },
-      { text: tr(user, "adminManageAdminsButton"), callback_data: "admin:manage_admins" }
-    ],
-    [
-      { text: "✏️ ویرایش راهنما", callback_data: "admin:edit_help" },
-      { text: tr(user, "adminGroupCommandsButton"), callback_data: "admin:group_commands" },
-      { text: tr(user, "adminStickersButton"), callback_data: "admin:stickers" }
-    ],
-    [
-      { text: "🎨 رنگ دکمه‌ها", callback_data: "admin:button_colors" },
-      { text: "🔄 تازه‌سازی پنل", callback_data: "admin:panel:refresh" },
-      { text: tr(user, "backButton"), callback_data: "menu:open" }
-    ]
-  ] : [
-    [{ text: tr(user, "adminPendingButton"), callback_data: "admin:pending" }],
-    [{ text: tr(user, "adminMovieRequestsButton"), callback_data: "admin:movie_requests" }],
-    [{ text: "✏️ ویرایش راهنما", callback_data: "admin:edit_help" }],
-    [{ text: tr(user, "backButton"), callback_data: "menu:open" }]
+  const mainAdminButtons = [
+    { text: tr(user, "adminMoviesButton"), callback_data: "admin:movies" },
+    { text: tr(user, "adminPendingButton"), callback_data: "admin:pending" },
+    { text: tr(user, "adminMovieRequestsButton"), callback_data: "admin:movie_requests" },
+    { text: tr(user, "adminUsersButton"), callback_data: "admin:users" },
+    { text: tr(user, "adminStatsButton"), callback_data: "admin:stats" },
+    { text: tr(user, "adminBackupButton"), callback_data: "admin:backup" },
+    { text: tr(user, "adminHealthButton"), callback_data: "admin:health" },
+    { text: "📂 مدیریت دسته‌بندی‌ها", callback_data: "admin:categories" },
+    { text: tr(user, "adminAdsButton"), callback_data: "admin:ads" },
+    { text: tr(user, "announcementButton"), callback_data: "admin:announcement" },
+    { text: tr(user, "adminRequestsButton"), callback_data: "admin:requests" },
+    { text: tr(user, "adminManageAdminsButton"), callback_data: "admin:manage_admins" },
+    { text: "✏️ ویرایش راهنما", callback_data: "admin:edit_help" },
+    { text: tr(user, "adminGroupCommandsButton"), callback_data: "admin:group_commands" },
+    { text: tr(user, "adminStickersButton"), callback_data: "admin:stickers" },
+    { text: "🎨 رنگ دکمه‌ها", callback_data: "admin:button_colors" },
+    { text: "🖼 اطلاعیه تصویری", callback_data: "admin:update_image" },
+    { text: tr(user, "backButton"), callback_data: "menu:open" }
   ];
+  const buttons = mainAdmin
+    ? Array.from({ length: Math.ceil(mainAdminButtons.length / 2) }, (_, index) => mainAdminButtons.slice(index * 2, index * 2 + 2))
+    : [
+        [{ text: tr(user, "adminPendingButton"), callback_data: "admin:pending" }, { text: tr(user, "adminMovieRequestsButton"), callback_data: "admin:movie_requests" }],
+        [{ text: "✏️ ویرایش راهنما", callback_data: "admin:edit_help" }, { text: tr(user, "backButton"), callback_data: "menu:open" }]
+      ];
   await telegram(env, "sendMessage", { chat_id: chatId, text: textForPanel, reply_markup: { inline_keyboard: buttons } });
   await logAction(env, user.id, "admin_panel_open");
+}
+
+/* =========================================================
+   Admin image update broadcast
+========================================================= */
+
+async function startAdminImageBroadcast(env, adminId, photoFileId, caption) {
+  const namespace = env.MOVIE_DELETION;
+  if (!namespace || typeof namespace.idFromName !== "function" || typeof namespace.get !== "function") {
+    throw new Error("MOVIE_DELETION binding is unavailable; cannot start the persistent broadcast queue.");
+  }
+  const stub = namespace.get(namespace.idFromName("super-man-update-announcement"));
+  const response = await stub.fetch("https://movie-deletion.internal/update-image-broadcast/start", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ admin_id: String(adminId), photo_file_id: photoFileId, caption })
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok || !body?.ok) throw new Error(body?.error || `Broadcast scheduler returned HTTP ${response.status}`);
+  return body;
 }
 
 /* =========================================================
@@ -4636,8 +5006,8 @@ async function handleMenuCallback(env, callback, ctx) {
   }
   if (data === "menu:submit") {
     await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
-    await env.BOT_DATA.put(`state:${user.id}`, "submit");
-    await telegram(env, "sendMessage", { chat_id: chatId, text: tr(user, "sendPrompt") });
+    await env.BOT_DATA.put(`state:${user.id}`, "submit", { expirationTtl: 1800 });
+    await telegram(env, "sendMessage", { chat_id: chatId, text: mediaSendPrompt(user) });
     return true;
   }
   if (data === "menu:request") {
@@ -4757,7 +5127,7 @@ async function handleReplyMenuButton(env, message, user, ctx) {
     // This state was missing in the reply-keyboard path, so uploaded videos were
     // treated as ordinary files instead of being sent to the moderation queue.
     await env.BOT_DATA.put(`state:${user.id}`, "submit", { expirationTtl: 1800 });
-    await telegram(env, "sendMessage", { chat_id: chatId, text: tr(user, "sendPrompt") });
+    await telegram(env, "sendMessage", { chat_id: chatId, text: mediaSendPrompt(user) });
   } else if (action === "request") {
     await env.BOT_DATA.put(`state:${user.id}`, "request");
     await telegram(env, "sendMessage", { chat_id: chatId, text: tr(user, "requestPrompt") });
@@ -4793,20 +5163,18 @@ async function handleMessage(env, message, ctx) {
     return;
   }
 
-  if (!isMainAdmin(env, user.id) && await findPendingLimitUnlock(env, user)) {
-    await telegram(env, "sendMessage", { chat_id: message.chat.id, text: tr(user, "limitWaitingApproval") });
-    return;
-  }
+  // Do not block photo access while a video-limit request is pending.
+  // Video delivery and additional limit-unlock submissions are checked in their own handlers.
 
   if (isGroup) {
     if (message.text && await handleGroupCommand(env, message, user, ctx)) return;
     const groupSubmitKey = `group_submit:${message.chat.id}:${user.id}`;
     const groupSubmitActive = await env.BOT_DATA.get(groupSubmitKey);
-    if (groupSubmitActive && (message.video || message.document)) {
-      const isVideo = Boolean(message.video?.file_id) ||
+    if (groupSubmitActive && (message.photo || message.video || message.document)) {
+      const isAllowedMedia = Boolean(message.photo?.length) || Boolean(message.video?.file_id) ||
         (Boolean(message.document?.file_id) && /^video\//i.test(String(message.document.mime_type || "")));
-      if (!isVideo) {
-        await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "Please send a video file, or use /cancel." });
+      if (!isAllowedMedia) {
+        await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "Please send a photo or video, or use /cancel." });
         return;
       }
       await deleteKey(env, groupSubmitKey);
@@ -4827,6 +5195,49 @@ async function handleMessage(env, message, ctx) {
   }
 
   const activeState = await env.BOT_DATA.get(`state:${user.id}`);
+
+  if (activeState === "admin_update_image") {
+    if (!isMainAdmin(env, user.id)) {
+      await deleteKey(env, `state:${user.id}`);
+      await telegram(env, "sendMessage", { chat_id: message.chat.id, text: tr(user, "denied") });
+      return;
+    }
+    if (message.text?.trim() === "/cancel") {
+      await deleteKey(env, `state:${user.id}`);
+      await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "✅ ساخت اطلاعیه تصویری لغو شد." });
+      return;
+    }
+    if (!Array.isArray(message.photo) || !message.photo.length) {
+      await telegram(env, "sendMessage", {
+        chat_id: message.chat.id,
+        text: "❌ لطفاً خود تصویر را به‌صورت Photo همراه متن در قسمت Caption ارسال کنید. برای لغو /cancel را بفرستید."
+      });
+      return;
+    }
+    const caption = String(message.caption || "").trim();
+    if (!caption) {
+      await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "❌ متن اطلاعیه را در قسمت Caption تصویر بنویسید." });
+      return;
+    }
+    if (caption.length > 1024) {
+      await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "❌ متن زیر تصویر نباید بیشتر از ۱۰۲۴ نویسه باشد." });
+      return;
+    }
+    const photo = message.photo[message.photo.length - 1];
+    try {
+      const result = await startAdminImageBroadcast(env, user.id, photo.file_id, caption);
+      await deleteKey(env, `state:${user.id}`);
+      await logAction(env, user.id, "update_image_broadcast_started", { caption_length: caption.length });
+      await telegram(env, "sendMessage", {
+        chat_id: message.chat.id,
+        text: `✅ اطلاعیه تصویری در صف ارسال قرار گرفت.\n\nارسال به کاربران به‌صورت مرحله‌ای انجام می‌شود تا فشار ناگهانی به ربات وارد نشود.\nشناسه: ${result.broadcast_id || "ثبت شد"}`
+      });
+    } catch (error) {
+      console.error("Admin image broadcast start failed:", error);
+      await telegram(env, "sendMessage", { chat_id: message.chat.id, text: `❌ شروع ارسال اطلاعیه انجام نشد: ${String(error?.message || error).slice(0, 400)}` });
+    }
+    return;
+  }
 
   if (message.chat.type === "private" && isMainAdmin(env, user.id) && message.text) {
     const setupCommand = message.text.trim().match(/^\/setsticker(?:@\w+)?(?:\s+([a-z0-9_]+))?$/i);
@@ -5098,19 +5509,25 @@ async function handleMessage(env, message, ctx) {
 
   if (await handleReplyMenuButton(env, message, user, ctx)) return;
 
-  if (message.video || message.document) {
-    if (state !== "submit" && !( !isMainAdmin(env, user.id) && movieLimitIsDue(user) )) {
-      await telegram(env, "sendMessage", { chat_id: message.chat.id, text: tr(user, "sendPrompt") });
-      return;
-    }
-    const isVideo = Boolean(message.video?.file_id) ||
+  if (message.photo || message.video || message.document) {
+    const isAllowedMedia = Boolean(message.photo?.length) || Boolean(message.video?.file_id) ||
       (Boolean(message.document?.file_id) && /^video\//i.test(String(message.document.mime_type || "")));
-    if (!isVideo) {
-      await telegram(env, "sendMessage", { chat_id: message.chat.id, text: tr(user, "sendPrompt") });
+    if (!isAllowedMedia || (state !== "submit" && !( !isMainAdmin(env, user.id) && movieLimitIsDue(user) ))) {
+      await telegram(env, "sendMessage", { chat_id: message.chat.id, text: mediaSendPrompt(user) });
       return;
     }
-    await deleteKey(env, `state:${user.id}`);
+    if (state === "submit" && message.text?.trim() === "/cancel") {
+      await deleteKey(env, `state:${user.id}`);
+      await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "✅ حالت ارسال پایان یافت." });
+      return;
+    }
+    // Keep the submit state active so one menu tap can be followed by multiple uploads.
     await handleSubmittedMovie(env, message);
+    return;
+  }
+  if (state === "submit" && message.text?.trim() === "/cancel") {
+    await deleteKey(env, `state:${user.id}`);
+    await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "✅ حالت ارسال پایان یافت." });
     return;
   }
 
@@ -5219,16 +5636,54 @@ async function handleAdminCallback(env, callback, ctx) {
     return;
   }
 
+  if (data.startsWith("admin:button_color_target:")) {
+    const targetKey = data.slice("admin:button_color_target:".length);
+    if (!BUTTON_COLOR_TARGETS.some(item => item.key === targetKey)) {
+      await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "❌ دکمه نامعتبر است.", show_alert: true });
+      return;
+    }
+    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
+    await showButtonColorPicker(env, chatId, targetKey);
+    return;
+  }
+
   if (data.startsWith("admin:button_color_set:")) {
-    const color = data.slice("admin:button_color_set:".length);
+    const parts = data.split(":");
+    if (parts.length === 4) {
+      const color = parts[3];
+      const targetKey = parts[2];
+      if (!BUTTON_COLOR_TARGETS.some(item => item.key === targetKey) || !["auto", "blue", "green", "red"].includes(color)) {
+        await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "❌ تنظیم رنگ نامعتبر است.", show_alert: true });
+        return;
+      }
+      const overrides = { ...(await getButtonColorOverrides(env)) };
+      if (color === "auto") delete overrides[targetKey];
+      else overrides[targetKey] = color;
+      await env.BOT_DATA.put(BUTTON_COLOR_OVERRIDES_KEY, JSON.stringify(overrides));
+      setCachedButtonColorOverrides(overrides);
+      await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "✅ رنگ اختصاصی دکمه ذخیره شد." });
+      await showButtonColorPicker(env, chatId, targetKey);
+      return;
+    }
+    const color = parts[2];
     if (!["auto", "blue", "green", "red"].includes(color)) {
       await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "❌ رنگ نامعتبر است.", show_alert: true });
       return;
     }
     await env.BOT_DATA.put(BUTTON_COLOR_KEY, color);
     setCachedGlobalButtonColor(color);
-    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "✅ رنگ دکمه‌ها ذخیره شد." });
+    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "✅ رنگ عمومی دکمه‌ها ذخیره شد." });
     await showButtonColorSettings(env, chatId);
+    return;
+  }
+
+  if (data === "admin:update_image") {
+    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
+    await env.BOT_DATA.put(`state:${userId}`, "admin_update_image", { expirationTtl: 1800 });
+    await telegram(env, "sendMessage", {
+      chat_id: chatId,
+      text: "🖼 تصویر اطلاعیه را همراه متن آن در قسمت Caption ارسال کنید. متن زیر تصویر برای همه کاربران فرستاده می‌شود.\n\nبرای لغو /cancel را بفرستید."
+    });
     return;
   }
 
@@ -5986,6 +6441,10 @@ export class MovieDeletionScheduler {
       const buildId = String(body?.build_id || "").slice(0, 120);
       const messageText = String(body?.text || UPDATE_NOTICE_TEXT).slice(0, 1000);
       if (!buildId) return new Response("Missing build_id", { status: 400 });
+      const activeBroadcast = await this.state.storage.get("update:broadcast");
+      if (activeBroadcast && !activeBroadcast.done) {
+        return Response.json({ ok: false, error: "A broadcast is already in progress." }, { status: 409 });
+      }
       const previousBuildId = await this.state.storage.get("update:last_build_id");
       if (previousBuildId === buildId) return Response.json({ ok: true, alreadyStarted: true });
       await this.state.storage.put("update:last_build_id", buildId);
@@ -6000,6 +6459,34 @@ export class MovieDeletionScheduler {
       });
       await this.state.storage.setAlarm(Date.now() + 500);
       return Response.json({ ok: true, started: true }, { status: 202 });
+    }
+    if (request.method === "POST" && url.pathname === "/update-image-broadcast/start") {
+      let body;
+      try { body = await request.json(); } catch { return new Response("Invalid JSON", { status: 400 }); }
+      const photoFileId = String(body?.photo_file_id || "").slice(0, 2048);
+      const caption = String(body?.caption || "").trim();
+      const adminId = String(body?.admin_id || "").slice(0, 32);
+      if (!photoFileId || !caption || caption.length > 1024 || !adminId) {
+        return Response.json({ ok: false, error: "A valid photo, caption (1-1024 characters), and admin ID are required." }, { status: 400 });
+      }
+      const activeBroadcast = await this.state.storage.get("update:broadcast");
+      if (activeBroadcast && !activeBroadcast.done) {
+        return Response.json({ ok: false, error: "Another broadcast is already running. Try again after it completes." }, { status: 409 });
+      }
+      const broadcastId = `image-${Date.now().toString(36)}`;
+      await this.state.storage.put("update:broadcast", {
+        build_id: broadcastId,
+        admin_id: adminId,
+        photo_file_id: photoFileId,
+        caption,
+        cursor: null,
+        sent: 0,
+        failed: 0,
+        skipped: 0,
+        done: false
+      });
+      await this.state.storage.setAlarm(Date.now() + 500);
+      return Response.json({ ok: true, started: true, broadcast_id: broadcastId }, { status: 202 });
     }
     if (request.method === "GET" && url.pathname === "/health") {
       return Response.json({ ok: true, alarmStorage: Boolean(this.state?.storage?.setAlarm) });
@@ -6020,14 +6507,18 @@ export class MovieDeletionScheduler {
       return new Response("Missing movie deletion fields", { status: 400 });
     }
 
-    const deleteAt = Date.now() + AUTO_DELETE_TIME;
+    const mediaType = job.media_type === "photo" ? "photo" : "video";
+    const delay = mediaType === "photo" ? PHOTO_AUTO_DELETE_TIME : AUTO_DELETE_TIME;
+    const deleteAt = Date.now() + delay;
     await this.state.storage.put("job", {
       chat_id: job.chat_id,
       message_id: job.message_id,
       movie_id: String(job.movie_id),
       user_id: String(job.user_id),
+      media_type: mediaType,
       attempts: 0,
       scheduled_at: Number(job.scheduled_at || Date.now()),
+      delete_after_ms: delay,
       delete_at: deleteAt
     });
     await this.state.storage.setAlarm(deleteAt);
@@ -6051,10 +6542,17 @@ export class MovieDeletionScheduler {
             try { user = JSON.parse(raw); } catch { return "skipped"; }
             if (!user || user.blocked || user.notifications === false) return "skipped";
             const userId = String(user.id || key.name.slice("user:".length));
-            const result = await telegram(this.env, "sendMessage", {
-              chat_id: userId,
-              text: broadcast.text
-            });
+            const result = broadcast.photo_file_id
+              ? await telegram(this.env, "sendPhoto", {
+                  chat_id: userId,
+                  photo: broadcast.photo_file_id,
+                  caption: broadcast.caption,
+                  protect_content: false
+                })
+              : await telegram(this.env, "sendMessage", {
+                  chat_id: userId,
+                  text: broadcast.text
+                });
             return result?.ok ? "sent" : "failed";
           } catch {
             return "failed";
@@ -6107,12 +6605,13 @@ export class MovieDeletionScheduler {
       }
 
       const user = await getUser(this.env, job.user_id);
+      const mediaForNotice = { type: job.media_type === "photo" ? "photo" : "video" };
       const notification = await telegram(this.env, "sendMessage", {
         chat_id: job.chat_id,
-        text: tr(user, "deleted"),
+        text: mediaDeletedText(user, mediaForNotice),
         reply_markup: {
           inline_keyboard: [
-            [{ text: tr(user, "resend"), callback_data: `movie:again:${job.movie_id}` }],
+            [{ text: mediaResendText(user, mediaForNotice), callback_data: `movie:again:${job.movie_id}` }],
             [{ text: tr(user, "changeMovieCategory"), callback_data: "moviecat:choose" }]
           ]
         }
