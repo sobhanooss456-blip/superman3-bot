@@ -1317,6 +1317,26 @@ function menuButtonText(language, key) {
   return `${MENU_BUTTON_ICONS[key] || "🔹"} ${label}`;
 }
 
+// Telegram reply-keyboard labels can be visually reordered in RTL chats.
+// Normalize emoji, punctuation and Persian/Arabic letter variants before matching.
+function normalizeMenuLabel(value) {
+  return String(value || "")
+    .normalize("NFKC")
+    .replace(/[\u200c\u200d\u200e\u200f\ufe0f]/g, "")
+    .replace(/\p{Extended_Pictographic}/gu, " ")
+    .replace(/[ك]/g, "ک")
+    .replace(/[يى]/g, "ی")
+    .replace(/[\p{P}\p{S}]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+function sameMenuLabel(actual, ...expected) {
+  const normalized = normalizeMenuLabel(actual);
+  return Boolean(normalized) && expected.some(item => normalizeMenuLabel(item) === normalized);
+}
+
 // Persistent reply keyboard shown at the bottom of Telegram chats.
 function bottomMenu(language) {
   return {
@@ -5050,7 +5070,7 @@ async function handleReplyMenuButton(env, message, user, ctx) {
   const language = langOf(user);
   const chatId = message.chat.id;
 
-  if ([tr(user, "menuOpen"), "📋 باز کردن منو", "📋 Open Menu"].includes(text)) {
+  if (sameMenuLabel(text, tr(user, "menuOpen"), "📋 باز کردن منو", "📋 Open Menu")) {
     await sendSectionSticker(env, chatId, "menu");
     await telegram(env, "sendMessage", {
       chat_id: chatId,
@@ -5060,7 +5080,7 @@ async function handleReplyMenuButton(env, message, user, ctx) {
     return true;
   }
 
-  if ([tr(user, "closeMenu"), "⚫ بستن منو", "⚫ Close Menu"].includes(text)) {
+  if (sameMenuLabel(text, tr(user, "closeMenu"), "⚫ بستن منو", "⚫ Close Menu")) {
     await sendSectionSticker(env, chatId, "menu");
     await telegram(env, "sendMessage", {
       chat_id: chatId,
@@ -5070,7 +5090,7 @@ async function handleReplyMenuButton(env, message, user, ctx) {
     return true;
   }
 
-  if ([tr(user, "backMain"), "⚫ بازگشت به منوی اصلی", "⚫ Back to Main Menu"].includes(text)) {
+  if (sameMenuLabel(text, tr(user, "backMain"), "⚫ بازگشت به منوی اصلی", "⚫ Back to Main Menu")) {
     await sendSectionSticker(env, chatId, "menu");
     await telegram(env, "sendMessage", {
       chat_id: chatId,
@@ -5080,7 +5100,7 @@ async function handleReplyMenuButton(env, message, user, ctx) {
     return true;
   }
 
-  if ([menuButtonText(language, "otherFeatures"), tr(user, "otherFeaturesTitle")].includes(text)) {
+  if (sameMenuLabel(text, menuButtonText(language, "otherFeatures"), tr(user, "otherFeaturesTitle"))) {
     await sendSectionSticker(env, chatId, "other_features");
     const admin = await isAnyAdmin(env, user.id);
     await telegram(env, "sendMessage", {
@@ -5102,7 +5122,10 @@ async function handleReplyMenuButton(env, message, user, ctx) {
     [menuButtonText(language, "advertise"), "advertise"],
     [menuButtonText(language, "admin"), "admin"]
   ]);
-  const action = actions.get(text);
+  const normalizedActions = new Map(
+    [...actions.entries()].map(([label, action]) => [normalizeMenuLabel(label), action])
+  );
+  const action = normalizedActions.get(normalizeMenuLabel(text)) || actions.get(text);
   if (!action) return false;
 
   if (action !== "language" && action !== "admin" && !(await isAnyAdmin(env, user.id)) && !(await checkMembership(env, user.id))) {
@@ -5541,8 +5564,9 @@ async function handleMessage(env, message, ctx) {
     return;
   }
 
-  if (message.text === tr(user, "admin")) {
-    await showAdminPanel(env, message.chat.id, user);
+  if (sameMenuLabel(message.text, tr(user, "admin"), menuButtonText(langOf(user), "admin"))) {
+    if (await isAnyAdmin(env, user.id)) await showAdminPanel(env, message.chat.id, user);
+    else await telegram(env, "sendMessage", { chat_id: message.chat.id, text: tr(user, "denied") });
     return;
   }
 
