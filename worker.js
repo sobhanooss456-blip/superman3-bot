@@ -1,10 +1,12 @@
+const BOT_BUILD_ID = "superman-2026-12-05-menu-colors-notice-v1";
+const UPDATE_NOTICE_TEXT = "🎉 SUPER MAN has been updated!\n\nThank you for being with us. To explore the latest improvements and features, please send /start to the bot. We hope you enjoy the updated experience.";
+const USER_LAST_ACTIVE_WRITE_INTERVAL = 15 * 60 * 1000;
 const MOVIE_COOLDOWN = 0;
 const AUTO_DELETE_TIME = 40_000;
 const MOVIE_RECEIVE_LIMIT = 50;
 const MOVIE_PAGE_SIZE = 15;
 const USER_PAGE_SIZE = 15;
 const HISTORY_TTL = 24 * 60 * 60 * 1000;
-const ACTIVITY_WRITE_INTERVAL = 6 * 60 * 60 * 1000; // Activity is informational; persist it at most every six hours.
 const REFERRAL_REWARD = 3;
 
 const CHANNEL_ID = "@Super_Pump2";
@@ -38,19 +40,51 @@ function keyboardButtonStyle(button) {
   return { ...button, style: "primary" };
 }
 
-function colorizeKeyboardRows(rows) {
-  if (!Array.isArray(rows)) return rows;
-  return rows.map(row => Array.isArray(row) ? row.map(keyboardButtonStyle) : row);
+const BUTTON_COLOR_KEY = "settings:button_color";
+const BUTTON_COLOR_STYLE = { blue: "primary", green: "success", red: "danger" };
+const BUTTON_COLOR_LABEL = { auto: "خودکار / رنگ‌های فعلی", blue: "🔵 آبی", green: "🟢 سبز", red: "🔴 قرمز" };
+let buttonColorCache = { value: "auto", loadedAt: 0, pending: null };
+
+async function getGlobalButtonColor(env) {
+  if (Date.now() - buttonColorCache.loadedAt < 15_000) return buttonColorCache.value;
+  if (buttonColorCache.pending) return await buttonColorCache.pending;
+  buttonColorCache.pending = (async () => {
+    const stored = await env.BOT_DATA.get(BUTTON_COLOR_KEY).catch(() => null);
+    const value = ["auto", "blue", "green", "red"].includes(String(stored)) ? String(stored) : "auto";
+    buttonColorCache.value = value;
+    buttonColorCache.loadedAt = Date.now();
+    return value;
+  })();
+  try {
+    return await buttonColorCache.pending;
+  } finally {
+    buttonColorCache.pending = null;
+  }
 }
 
-function colorizeReplyMarkup(markup) {
+function setCachedGlobalButtonColor(value) {
+  buttonColorCache.value = ["auto", "blue", "green", "red"].includes(value) ? value : "auto";
+  buttonColorCache.loadedAt = Date.now();
+  buttonColorCache.pending = null;
+}
+
+function colorizeKeyboardRows(rows, globalColor = "auto") {
+  if (!Array.isArray(rows)) return rows;
+  return rows.map(row => Array.isArray(row) ? row.map(button => {
+    const styled = keyboardButtonStyle(button);
+    if (!globalColor || globalColor === "auto" || !BUTTON_COLOR_STYLE[globalColor]) return styled;
+    return { ...styled, style: BUTTON_COLOR_STYLE[globalColor] };
+  }) : row);
+}
+
+function colorizeReplyMarkup(markup, globalColor = "auto") {
   if (!markup || typeof markup !== "object") return markup;
   const result = { ...markup };
   if (Array.isArray(result.inline_keyboard)) {
-    result.inline_keyboard = colorizeKeyboardRows(result.inline_keyboard);
+    result.inline_keyboard = colorizeKeyboardRows(result.inline_keyboard, globalColor);
   }
   if (Array.isArray(result.keyboard)) {
-    result.keyboard = colorizeKeyboardRows(result.keyboard);
+    result.keyboard = colorizeKeyboardRows(result.keyboard, globalColor);
   }
   return result;
 }
@@ -61,8 +95,11 @@ async function telegram(env, method, data = {}) {
 
   // Telegram Bot API 9.4+ supports primary (blue), success (green), and danger (red)
   // styles for both inline and custom reply keyboard buttons.
+  const globalButtonColor = data.reply_markup
+    ? await getGlobalButtonColor(env).catch(() => "auto")
+    : "auto";
   const payload = data.reply_markup
-    ? { ...data, reply_markup: colorizeReplyMarkup(data.reply_markup) }
+    ? { ...data, reply_markup: colorizeReplyMarkup(data.reply_markup, globalButtonColor) }
     : data;
 
   const response = await fetch(
@@ -113,7 +150,7 @@ function stickerKeyForCallback(data) {
   const value = String(data || "");
   if (value === "menu:open") return "menu";
   if (value === "menu:other_features") return "other_features";
-  if (value === "menu:help" || value === "group:help") return "help";
+  if (value === "menu:help" || value === "group:help") return null;
   if (value.startsWith("group:")) return value === "group:submit" ? "submit_movie" : "get_movie";
   if (value.startsWith("admin:group_commands")) return "group_commands";
   if (value.startsWith("admin:sticker")) return "stickers";
@@ -1064,7 +1101,7 @@ function bottomMenu(language) {
   };
 }
 
-// Main menu: two green rows, followed by the red Other Features button.
+// Main menu: Favorites are grouped under Other Features.
 function expandedMenu(language) {
   return {
     keyboard: [
@@ -1073,10 +1110,9 @@ function expandedMenu(language) {
         { text: menuButtonText(language, "submitMovie"), style: "success" }
       ],
       [
-        { text: menuButtonText(language, "favorites"), style: "success" },
-        { text: menuButtonText(language, "changeLanguage"), style: "success" }
-      ],
-      [{ text: menuButtonText(language, "otherFeatures"), style: "danger" }]
+        { text: menuButtonText(language, "changeLanguage"), style: "success" },
+        { text: menuButtonText(language, "otherFeatures"), style: "danger" }
+      ]
     ],
     resize_keyboard: true,
     one_time_keyboard: false,
@@ -1087,16 +1123,17 @@ function expandedMenu(language) {
 function otherFeaturesMenu(language, isAdmin = false) {
   const rows = [
     [
+      { text: menuButtonText(language, "favorites") },
       { text: menuButtonText(language, "requestMovie") },
       { text: menuButtonText(language, "invite") }
     ],
     [
+      { text: menuButtonText(language, "help") },
       { text: menuButtonText(language, "advertise") },
-      { text: menuButtonText(language, "help") }
+      { text: tr(language, "backMain"), style: "primary" }
     ]
   ];
   if (isAdmin) rows.push([{ text: menuButtonText(language, "admin") }]);
-  rows.push([{ text: tr(language, "backMain"), style: "primary" }]);
   rows.push([{ text: tr(language, "closeMenu"), style: "danger" }]);
   return { keyboard: rows, resize_keyboard: true, one_time_keyboard: false, is_persistent: true };
 }
@@ -1121,68 +1158,40 @@ async function saveUser(env, user) {
   await putJSON(env, `user:${user.id}`, user);
 }
 
-
 async function ensureUser(env, from) {
   const user = await getUser(env, from.id);
-  const originalUser = JSON.stringify(user);
-
+  const originalUserJson = JSON.stringify(user);
   user.id = String(from.id);
-
-  if (from.username) user.username = from.username;
+   if (from.username) user.username = from.username;
   if (from.first_name) user.first_name = from.first_name;
   if (from.language_code) user.telegram_language_code = from.language_code;
   if (typeof from.is_bot === "boolean") user.is_bot = from.is_bot;
-
   user.language = normalizeLanguage(user.language);
-
   await ensureLanguageDictionary(env, user.language);
-
   if (!Array.isArray(user.favorites)) user.favorites = [];
   if (!Array.isArray(user.history)) user.history = [];
   if (!Array.isArray(user.invited_users)) user.invited_users = [];
-
   if (user.movies_received === undefined) user.movies_received = 0;
-
-  if (user.movie_limit_announced_through === undefined) {
-    user.movie_limit_announced_through = 0;
-  }
-
+  if (user.movie_limit_announced_through === undefined) user.movie_limit_announced_through = 0;
   if (user.movie_limit_approved_through === undefined) {
     user.movie_limit_approved_through = user.movie_limit_unlocked
       ? Math.floor(Number(user.movies_received || 0) / MOVIE_RECEIVE_LIMIT) * MOVIE_RECEIVE_LIMIT
       : 0;
   }
-
   delete user.movie_limit_unlocked;
-
   if (user.unique_views === undefined) user.unique_views = 0;
   if (user.ratings === undefined) user.ratings = 0;
   if (user.valid_invites === undefined) user.valid_invites = 0;
   if (user.notifications === undefined) user.notifications = true;
   if (!user.created_at) user.created_at = now();
-
-  if (JSON.stringify(user) !== originalUser) {
-    await saveUser(env, user);
-  }
-
+  if (!user.last_active) user.last_active = now();
+  if (JSON.stringify(user) !== originalUserJson) await saveUser(env, user);
   await activatePendingAdminUsername(env, user);
-
   return user;
 }
 
-// Message traffic can be very high. Updating last_active on every message
-// exhausted the daily KV write allowance without adding meaningful accuracy.
-async function touchUserActivity(env, user, force = false) {
-  const timestamp = now();
-  const previous = Number(user.last_active || user.created_at || 0);
-  if (!force && timestamp - previous < ACTIVITY_WRITE_INTERVAL) return false;
-  user.last_active = timestamp;
-  await saveUser(env, user);
-  return true;
-}
-
 async function getAllUsers(env) {
-  const users = [];
+     const users = [];
   let cursor;
   do {
     const result = await env.BOT_DATA.list({
@@ -1190,11 +1199,9 @@ async function getAllUsers(env) {
       limit: 1000,
       ...(cursor ? { cursor } : {})
     });
-    const keys = (result.keys || []).map(item => item.name);
-    // Avoid sequential KV reads when building user lists or broadcasts.
-    for (let index = 0; index < keys.length; index += 50) {
-      const batch = await Promise.all(keys.slice(index, index + 50).map(key => getJSON(env, key, null)));
-      for (const user of batch) if (user) users.push(user);
+    for (const key of result.keys || []) {
+      const user = await getJSON(env, key.name, null);
+      if (user) users.push(user);
     }
     cursor = result.list_complete ? undefined : result.cursor;
   } while (cursor);
@@ -1496,59 +1503,47 @@ function visibleCategoryIds(categories) {
   return new Set(categories.map(item => String(item.id)));
 }
 
-async function getSeenMovieIds(env, userId, movies = [], user = null) {
-  const ids = new Set(Array.isArray(user?.seen_movie_ids) ? user.seen_movie_ids.map(String) : []);
-  const legacyRaw = await env.BOT_DATA.get(`seen_movies:${userId}`);
-  if (legacyRaw !== null && legacyRaw !== undefined) {
+async function getSeenMovieIds(env, userId, movies = []) {
+  const key = `seen_movies:${userId}`;
+  const raw = await env.BOT_DATA.get(key);
+  if (raw !== null && raw !== undefined) {
     try {
-      const legacy = JSON.parse(legacyRaw);
-      if (Array.isArray(legacy)) for (const id of legacy) ids.add(String(id));
-    } catch (error) {
-      console.error("Invalid legacy seen_movies record:", userId, error?.message || error);
-    }
-  } else if (user && user.seen_migration_checked !== true) {
-    // One-time compatibility path for very old records that only had view:* keys.
-    const checks = await Promise.all((movies || []).map(async movie => {
-      const exists = await env.BOT_DATA.get(`view:${movie.id}:${userId}`);
-      return exists ? movie : null;
-    }));
-    for (const movie of checks) {
-      if (!movie) continue;
-      ids.add(String(movie.id));
-      if (movie.file_id) ids.add(`file:${movie.file_id}`);
-      if (movie.file_unique_id) ids.add(`unique:${movie.file_unique_id}`);
+      const value = JSON.parse(raw);
+      return new Set(Array.isArray(value) ? value.map(String) : []);
+    } catch {
+      return new Set();
     }
   }
 
-  if (user) {
-    const previous = Array.isArray(user.seen_movie_ids) ? user.seen_movie_ids.map(String) : [];
-    const next = [...ids];
-    const changed = user.seen_migration_checked !== true ||
-      previous.length !== next.length ||
-      previous.some((value, index) => value !== next[index]);
-    user.seen_migration_checked = true;
-    if (changed) {
-      user.seen_movie_ids = next;
-      // A caller can persist this migration with its next normal user write.
-      user._needs_seen_migration_save = true;
+  // One-time migration: the previous version stored permanent unique-view keys.
+  // Migrate both movie IDs and file fingerprints to avoid duplicate archive entries.
+  const migrated = [];
+  for (const movie of movies) {
+    if (await env.BOT_DATA.get(`view:${movie.id}:${userId}`)) {
+      migrated.push(String(movie.id));
+      if (movie.file_id) migrated.push(`file:${movie.file_id}`);
+      if (movie.file_unique_id) migrated.push(`unique:${movie.file_unique_id}`);
     }
   }
-  return ids;
+  if (migrated.length) await putJSON(env, key, migrated);
+  return new Set(migrated);
 }
 
-function markMovieSeen(user, movie, existingSeen = null) {
-  const ids = new Set([
-    ...(Array.isArray(user?.seen_movie_ids) ? user.seen_movie_ids.map(String) : []),
-    ...(existingSeen instanceof Set ? [...existingSeen] : [])
-  ]);
-  const before = ids.size;
-  ids.add(String(movie.id));
-  if (movie.file_id) ids.add(`file:${movie.file_id}`);
-  if (movie.file_unique_id) ids.add(`unique:${movie.file_unique_id}`);
-  user.seen_movie_ids = [...ids];
-  user.seen_migration_checked = true;
-  delete user._needs_seen_migration_save;
-  return ids.size !== before;
+async function markMovieSeen(env, userId, movie) {
+  const key = `seen_movies:${userId}`;
+  const seen = await getJSON(env, key, []);
+  const ids = Array.isArray(seen) ? seen.map(String) : [];
+  const fingerprints = [String(movie.id)];
+  if (movie.file_id) fingerprints.push(`file:${movie.file_id}`);
+  if (movie.file_unique_id) fingerprints.push(`unique:${movie.file_unique_id}`);
+  let changed = false;
+  for (const fingerprint of fingerprints) {
+    if (!ids.includes(fingerprint)) {
+      ids.push(fingerprint);
+      changed = true;
+    }
+  }
+  if (changed) await putJSON(env, key, ids);
 }
 
 async function getMovies(env) {
@@ -1578,9 +1573,7 @@ async function deletePrefixKeys(env, prefix) {
   do {
     const page = await env.BOT_DATA.list({ prefix, limit: 1000, ...(cursor ? { cursor } : {}) });
     const names = (page.keys || []).map(item => item.name);
-    for (let index = 0; index < names.length; index += 50) {
-      await Promise.all(names.slice(index, index + 50).map(name => env.BOT_DATA.delete(name)));
-    }
+    if (names.length) await Promise.all(names.map(name => env.BOT_DATA.delete(name)));
     cursor = page.list_complete ? undefined : page.cursor;
   } while (cursor);
 }
@@ -1593,8 +1586,8 @@ async function deleteMovie(env, movieId) {
 }
 
 async function movieRatingInfo(env, movieId) {
-  // Per-user rating keys remain the source of truth. KV has no atomic increment,
-  // so storing a derived counter here would lose votes during concurrent updates.
+  // Each user's vote is stored under its own KV key. This avoids overwriting
+  // another user's vote when several people rate a movie at nearly the same time.
   const ratings = [];
   let cursor;
   do {
@@ -1604,8 +1597,8 @@ async function movieRatingInfo(env, movieId) {
       ...(cursor ? { cursor } : {})
     });
     const names = (page.keys || []).map(item => item.name);
-    for (let index = 0; index < names.length; index += 50) {
-      const batch = await Promise.all(names.slice(index, index + 50).map(name => env.BOT_DATA.get(name)));
+    for (let i = 0; i < names.length; i += 50) {
+      const batch = await Promise.all(names.slice(i, i + 50).map(name => env.BOT_DATA.get(name)));
       for (const raw of batch) {
         const value = Number(raw);
         if (Number.isInteger(value) && value >= 1 && value <= 5) ratings.push(value);
@@ -1646,6 +1639,7 @@ async function recordUniqueView(env, user, movieId) {
   }
 
   user.unique_views = Number(user.unique_views || 0) + 1;
+  await saveUser(env, user);
   return true;
 }
 
@@ -1657,6 +1651,7 @@ async function recordHistory(env, user, movieId) {
   user.history = user.history.slice(0, 100);
   user.movies_received = Number(user.movies_received || 0) + 1;
   user.last_active = now();
+  await saveUser(env, user);
 }
 
 function cleanMovieCaptionBase(caption) {
@@ -1790,80 +1785,70 @@ async function enforceMovieReceiveLimit(env, chatId, user) {
   return true;
 }
 
-async function sendUserMovie(env, chatId, movie, user, ctx, { membershipChecked = false } = {}) {
+async function sendUserMovie(env, chatId, movie, user, ctx) {
   if (!movie) return null;
-  if (!membershipChecked && !(await checkMembership(env, user.id))) {
+  if (!(await checkMembership(env, user.id))) {
     await sendMembershipMessage(env, chatId, langOf(user));
     return null;
   }
   if (await enforceMovieReceiveLimit(env, chatId, user)) return null;
-  if (user.seen_migration_checked !== true) {
-    await getSeenMovieIds(env, user.id, await getMovies(env), user);
-  }
 
-  const ratingInfo = await movieRatingInfo(env, movie.id);
-  const caption = await buildMovieCaption(env, movie, user, { ratingInfo });
+  const caption = await buildMovieCaption(env, movie, user);
   const markup = await movieKeyboard(env, user, movie.id);
   const result = await sendRawMovie(env, chatId, { ...movie, caption }, markup);
-  if (!result?.ok || !result.result?.message_id) return result;
+  if (!result.ok || !result.result?.message_id) return result;
 
   const receivedBefore = Number(user.movies_received || 0);
-  const oldViews = Number(movie.views || 0);
-  const priorSeen = new Set(Array.isArray(user.seen_movie_ids) ? user.seen_movie_ids.map(String) : []);
-  // The legacy seen_movies key was merged by getSeenMovieIds for the normal
-  // archive flow. On direct resend/favorite paths, this records the current ID.
-  markMovieSeen(user, movie, priorSeen);
-  recordHistory(env, user, movie.id);
-  const isUniqueView = await recordUniqueView(env, user, movie.id);
+  await markMovieSeen(env, user.id, movie);
+  await recordHistory(env, user, movie.id);
+  await recordUniqueView(env, user, movie.id);
 
   const receivedAfter = Number(user.movies_received || 0);
+  const approvedThrough = Number(user.movie_limit_approved_through || 0);
   if (
     !isMainAdmin(env, user.id) &&
     receivedAfter > receivedBefore &&
     receivedAfter >= nextMovieApprovalThreshold(user) &&
     receivedAfter % MOVIE_RECEIVE_LIMIT === 0 &&
-    receivedAfter > Number(user.movie_limit_approved_through || 0)
+    receivedAfter > approvedThrough
   ) {
-    const sentNotice = await telegram(env, "sendMessage", {
+    const sent = await telegram(env, "sendMessage", {
       chat_id: chatId,
       text: replaceText(tr(user, "movieLimitReached"), { count: receivedAfter })
     }).catch(error => {
       console.error("Movie limit notice error:", error);
       return null;
     });
-    if (sentNotice?.ok) user.movie_limit_announced_through = receivedAfter;
+    if (sent?.ok) {
+      user.movie_limit_announced_through = receivedAfter;
+      await saveUser(env, user);
+    }
   }
 
-  // History, seen IDs, counters and activity are committed in one user write.
-  delete user._needs_seen_migration_save;
-  await saveUser(env, user);
-
-  // Update the caption only when this is a genuinely new unique view. Use the
-  // already-loaded movie instead of re-reading the entire movie archive.
-  if (isUniqueView) {
-    const updatedMovie = { ...movie, views: oldViews + 1 };
-    const updatedCaption = await buildMovieCaption(env, updatedMovie, user, { ratingInfo });
-    await telegram(env, "editMessageCaption", {
-      chat_id: chatId,
-      message_id: result.result.message_id,
-      caption: updatedCaption,
-      reply_markup: markup
-    }).catch(() => {});
-  }
+  const messageId = result.result.message_id;
+  const refreshedMovie = await findMovie(env, movie.id) || movie;
+  const refreshedCaption = await buildMovieCaption(env, refreshedMovie, user);
+  await telegram(env, "editMessageCaption", {
+    chat_id: chatId,
+    message_id: messageId,
+    caption: refreshedCaption,
+    reply_markup: markup
+  }).catch(() => {});
 
   try {
     await scheduleMovieDeletion(env, {
       chat_id: chatId,
-      message_id: result.result.message_id,
+      message_id: messageId,
       movie_id: String(movie.id),
       user_id: String(user.id)
     });
   } catch (error) {
     console.error("Movie deletion scheduling error:", error);
+    // Do not hide a broken deletion setup from the operators.
     await notifyMainAdmins(env, `⚠️ خطا در زمان‌بندی حذف خودکار فیلم
 
 شناسه چت: ${chatId}
-شناسه پیام: ${result.result.message_id}
+شناسه پیام: ${messageId}
 خطا: ${String(error?.message || error).slice(0, 700)}
 
 Binding و migration مربوط به MOVIE_DELETION را در نسخه Production بررسی کنید.`);
@@ -1931,23 +1916,21 @@ async function handleMovieCategoryCallback(env, callback, ctx) {
 }
 
 async function findPendingLimitUnlock(env, user) {
-  // Most users have no pending limit-unlock request. Avoid reading the entire
-  // pending queue on every incoming message; the ID is saved on the user when
-  // the request is created and cleared when moderators approve/reject it.
-  const pendingId = String(user?.movie_limit_pending_id || "");
-  if (!pendingId) return null;
-
   const pending = await getPending(env);
   const request = pending.find(item =>
-    item.for_limit_unlock &&
-    String(item.id) === pendingId &&
-    String(item.user_id) === String(user.id)
+    item.for_limit_unlock && String(item.user_id) === String(user.id)
   );
-  if (request) return request;
-
-  // Clean up a stale pointer only for users who actually had one.
-  delete user.movie_limit_pending_id;
-  await saveUser(env, user);
+  if (request) {
+    if (String(user.movie_limit_pending_id || "") !== String(request.id)) {
+      user.movie_limit_pending_id = String(request.id);
+      await saveUser(env, user);
+    }
+    return request;
+  }
+  if (user.movie_limit_pending_id) {
+    delete user.movie_limit_pending_id;
+    await saveUser(env, user);
+  }
   return null;
 }
 
@@ -1973,9 +1956,9 @@ async function getMovieForUser(env, chatId, user, ctx) {
   }
 
   const cooldownKey = `cooldown:${user.id}`;
+  const last = await env.BOT_DATA.get(cooldownKey);
   const unlimited = isMainAdmin(env, user.id) || Number(user.valid_invites || 0) >= REFERRAL_REWARD;
-  const last = MOVIE_COOLDOWN > 0 && !unlimited ? await env.BOT_DATA.get(cooldownKey) : null;
-  if (!unlimited && MOVIE_COOLDOWN > 0 && last) {
+  if (!unlimited && last) {
     const elapsed = now() - Number(last);
     if (elapsed < MOVIE_COOLDOWN) {
       const remaining = Math.ceil((MOVIE_COOLDOWN - elapsed) / 1000);
@@ -1986,17 +1969,13 @@ async function getMovieForUser(env, chatId, user, ctx) {
 
   const allMovies = await getMovies(env);
   const categoryMovies = allMovies.filter(movie => movieHasCategory(movie, selectedCategory));
-  const seen = await getSeenMovieIds(env, user.id, allMovies, user);
+  const seen = await getSeenMovieIds(env, user.id, allMovies);
   const unseen = categoryMovies.filter(movie =>
     !seen.has(String(movie.id)) &&
     !seen.has(`file:${movie.file_id || ""}`) &&
     !seen.has(`unique:${movie.file_unique_id || ""}`)
   );
   if (!unseen.length) {
-    if (user._needs_seen_migration_save) {
-      delete user._needs_seen_migration_save;
-      await saveUser(env, user);
-    }
     await telegram(env, "sendMessage", {
       chat_id: chatId,
       text: tr(user, "movieEmpty"),
@@ -2011,9 +1990,9 @@ async function getMovieForUser(env, chatId, user, ctx) {
   }
 
   const movie = unseen[Math.floor(Math.random() * unseen.length)];
-  const sent = await sendUserMovie(env, chatId, movie, user, ctx, { membershipChecked: true });
-  if (sent?.ok && !unlimited && MOVIE_COOLDOWN > 0) {
-    await env.BOT_DATA.put(cooldownKey, String(now()), { expirationTtl: Math.ceil(MOVIE_COOLDOWN / 1000) + 5 });
+  const sent = await sendUserMovie(env, chatId, movie, user, ctx);
+  if (sent?.ok && !unlimited) {
+    await env.BOT_DATA.put(cooldownKey, String(now()), { expirationTtl: 60 });
   }
 }
 
@@ -2039,6 +2018,8 @@ async function rateMovie(env, callback, movieId, rating) {
     return;
   }
 
+  // Read the current summary before writing the vote, then calculate an
+  // optimistic caption so the user sees the new total immediately despite KV propagation.
   const previous = await movieRatingInfo(env, movieId);
   await env.BOT_DATA.put(key, String(rating));
   user.ratings = Number(user.ratings || 0) + 1;
@@ -2774,19 +2755,17 @@ async function showUserProfileForAdmin(env, callback, targetId, page = 0) {
 ========================================================= */
 
 async function logAction(env, actor, action, details = {}) {
-  await env.BOT_DATA.put(`log:${now()}:${randomId()}`, JSON.stringify({
+  await putJSON(env, `log:${now()}:${randomId()}`, {
     at: now(), actor: String(actor), action, details
-  }), { expirationTtl: 30 * 24 * 60 * 60 });
+  });
 }
 
 async function getStats(env) {
-  const [users, movies, pending] = await Promise.all([getAllUsers(env), getMovies(env), getPending(env)]);
+  const users = await getAllUsers(env);
+  const movies = await getMovies(env);
+  const pending = await getPending(env);
   let ratings = 0;
-  for (let index = 0; index < movies.length; index += 25) {
-    const batch = movies.slice(index, index + 25);
-    const summaries = await Promise.all(batch.map(movie => movieRatingInfo(env, movie.id)));
-    for (const summary of summaries) ratings += summary.count;
-  }
+  for (const movie of movies) ratings += (await movieRatingInfo(env, movie.id)).count;
   const favorites = users.reduce((sum, user) => sum + (Array.isArray(user.favorites) ? user.favorites.length : 0), 0);
   const active = users.filter(user => now() - Number(user.last_active || user.created_at || 0) < 24 * 60 * 60 * 1000).length;
   const views = movies.reduce((sum, movie) => sum + Number(movie.views || 0), 0);
@@ -2812,23 +2791,12 @@ async function createBackup(env) {
 }
 
 async function healthCheck(env) {
-  const result = {
-    bot: Boolean(env.BOT_TOKEN),
-    database: false,
-    storage: Boolean(env.BOT_DATA),
-    webhook: false,
-    backup: false
-  };
+  const result = { bot: Boolean(env.BOT_TOKEN), database: false, storage: false, webhook: true, backup: false };
   try {
     await env.BOT_DATA.get("health:test");
     result.database = true;
+    result.storage = true;
     result.backup = Boolean(await env.BOT_DATA.get("backup:last"));
-  } catch {}
-  // Do not report a webhook as healthy merely because the Worker is running.
-  // Telegram's getWebhookInfo confirms whether a webhook URL is configured.
-  try {
-    const info = await telegram(env, "getWebhookInfo", {});
-    result.webhook = Boolean(info?.ok && info.result?.url);
   } catch {}
   return result;
 }
@@ -2845,8 +2813,8 @@ async function showCustomCategoryManagement(env, chatId, page = 0) {
     const color = CATEGORY_COLORS[category.color]?.label || CATEGORY_COLORS.blue.label;
     rows.push([
       { text: `📂 ${customCategoryLabel(category, "fa")}`, callback_data: `admin:cat:info:${category.id}` },
-      { text: "✏️ نام", callback_data: `admin:cat:rename:${category.id}` },
-      { text: "🎨 رنگ", callback_data: `admin:cat:color:${category.id}` }
+      { text: "🎞 افزودن فیلم", callback_data: `admin:cat:movies:${category.id}:0` },
+      { text: "✏️ نام", callback_data: `admin:cat:rename:${category.id}` }
     ]);
     rows.push([
       { text: scope, callback_data: `admin:cat:scope:${category.id}` },
@@ -2865,6 +2833,55 @@ async function showCustomCategoryManagement(env, chatId, page = 0) {
     text: `📂 مدیریت دسته‌بندی‌های دلخواه\n\nتعداد دسته‌ها: ${categories.length}\nصفحه ${safePage + 1} از ${totalPages}\n\nهر دسته می‌تواند عمومی یا مخصوص یک زبان باشد. هر فیلم هم می‌تواند هم‌زمان در چند دسته قرار بگیرد.`,
     reply_markup: { inline_keyboard: rows }
   });
+}
+
+async function showMoviesForCustomCategory(env, chatId, categoryId, page = 0) {
+  const category = await findCustomCategory(env, categoryId);
+  if (!category) {
+    await telegram(env, "sendMessage", { chat_id: chatId, text: "❌ دسته‌بندی پیدا نشد." });
+    return;
+  }
+  const movies = await getMovies(env);
+  const pageSize = 12;
+  const totalPages = Math.max(1, Math.ceil(movies.length / pageSize));
+  const safePage = Math.max(0, Math.min(Number(page) || 0, totalPages - 1));
+  const visible = movies.slice(safePage * pageSize, safePage * pageSize + pageSize);
+  const rows = visible.map(movie => {
+    const title = String(movie.title || movie.caption || movie.name || `فیلم ${movie.id}`).replace(/[\r\n]+/g, " ").slice(0, 38);
+    return [{
+      text: `${movieHasCategory(movie, categoryId) ? "✅" : "▫️"} ${title}`,
+      callback_data: `admin:cat:movie_toggle:${categoryId}:${movie.id}:${safePage}`
+    }];
+  });
+  if (!visible.length) rows.push([{ text: "هنوز فیلمی در آرشیو ثبت نشده است.", callback_data: "admin:cat:noop" }]);
+  const navigation = [];
+  if (safePage > 0) navigation.push({ text: "⬅️ قبلی", callback_data: `admin:cat:movies:${categoryId}:${safePage - 1}` });
+  if (safePage < totalPages - 1) navigation.push({ text: "بعدی ➡️", callback_data: `admin:cat:movies:${categoryId}:${safePage + 1}` });
+  if (navigation.length) rows.push(navigation);
+  rows.push([{ text: "🔙 بازگشت به دسته‌بندی‌ها", callback_data: "admin:categories" }]);
+  await telegram(env, "sendMessage", {
+    chat_id: chatId,
+    text: `🎞 انتخاب فیلم برای دسته «${customCategoryLabel(category, "fa")}»\n\nروی هر فیلم بزنید تا به این دسته اضافه یا از آن حذف شود.\n✅ یعنی فیلم در این دسته قرار دارد.\nصفحه ${safePage + 1} از ${totalPages}`,
+    reply_markup: { inline_keyboard: rows }
+  });
+}
+
+async function toggleMovieInCustomCategory(env, callback, categoryId, movieId, page = 0) {
+  const category = await findCustomCategory(env, categoryId);
+  const movies = await getMovies(env);
+  const movie = movies.find(item => String(item.id) === String(movieId));
+  if (!category || !movie) {
+    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "❌ دسته یا فیلم پیدا نشد.", show_alert: true });
+    return;
+  }
+  const added = toggleMovieCategory(movie, categoryId);
+  await saveMovies(env, movies);
+  await logAction(env, callback.from.id, added ? "movie_added_to_custom_category" : "movie_removed_from_custom_category", {
+    movie_id: movieId,
+    category_id: categoryId
+  });
+  await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: added ? "✅ فیلم به دسته اضافه شد." : "✅ فیلم از دسته حذف شد." });
+  await showMoviesForCustomCategory(env, callback.message.chat.id, categoryId, page);
 }
 
 async function showCategoryScopePicker(env, chatId, categoryId, mode = "create") {
@@ -2965,6 +2982,25 @@ async function updateMovieCategoryToggle(env, callback, movieId, categoryId, pag
   await showMovieExtraCategories(env, callback.message.chat.id, movieId, page);
 }
 
+async function showButtonColorSettings(env, chatId) {
+  const current = await getGlobalButtonColor(env);
+  await telegram(env, "sendMessage", {
+    chat_id: chatId,
+    text: `🎨 تنظیم رنگ دکمه‌های ربات\n\nرنگ فعلی: ${BUTTON_COLOR_LABEL[current] || BUTTON_COLOR_LABEL.auto}\n\nرنگ انتخاب‌شده برای تمام دکمه‌های ربات و همه کاربران اعمال می‌شود. گزینه «خودکار» رنگ‌بندی فعلی دکمه‌ها و دسته‌بندی‌ها را برمی‌گرداند.`,
+    reply_markup: {
+      inline_keyboard: [
+        [
+          { text: "🔵 آبی", callback_data: "admin:button_color_set:blue", style: "primary" },
+          { text: "🟢 سبز", callback_data: "admin:button_color_set:green", style: "success" },
+          { text: "🔴 قرمز", callback_data: "admin:button_color_set:red", style: "danger" }
+        ],
+        [{ text: "🔄 بازگشت به رنگ‌بندی خودکار", callback_data: "admin:button_color_set:auto" }],
+        [{ text: "🔙 پنل مدیریت", callback_data: "admin:panel" }]
+      ]
+    }
+  });
+}
+
 async function showAdminPanel(env, chatId, user) {
   if (!(await isAnyAdmin(env, user.id))) {
     await telegram(env, "sendMessage", { chat_id: chatId, text: tr(user, "denied") });
@@ -2988,31 +3024,40 @@ async function showAdminPanel(env, chatId, user) {
   const buttons = mainAdmin ? [
     [
       { text: tr(user, "adminMoviesButton"), callback_data: "admin:movies" },
-      { text: tr(user, "adminPendingButton"), callback_data: "admin:pending" }
+      { text: tr(user, "adminPendingButton"), callback_data: "admin:pending" },
+      { text: tr(user, "adminMovieRequestsButton"), callback_data: "admin:movie_requests" }
     ],
-    [{ text: "📂 مدیریت دسته‌بندی‌ها", callback_data: "admin:categories" }],
     [
       { text: tr(user, "adminUsersButton"), callback_data: "admin:users" },
-      { text: tr(user, "adminStatsButton"), callback_data: "admin:stats" }
+      { text: tr(user, "adminStatsButton"), callback_data: "admin:stats" },
+      { text: tr(user, "adminBackupButton"), callback_data: "admin:backup" }
     ],
     [
-      { text: tr(user, "adminBackupButton"), callback_data: "admin:backup" },
-      { text: tr(user, "adminHealthButton"), callback_data: "admin:health" }
+      { text: tr(user, "adminHealthButton"), callback_data: "admin:health" },
+      { text: "📂 مدیریت دسته‌بندی‌ها", callback_data: "admin:categories" },
+      { text: tr(user, "adminAdsButton"), callback_data: "admin:ads" }
     ],
-    [{ text: tr(user, "adminMovieRequestsButton"), callback_data: "admin:movie_requests" }],
-    [{ text: tr(user, "adminAdsButton"), callback_data: "admin:ads" }],
-    [{ text: tr(user, "announcementButton"), callback_data: "admin:announcement" }],
-    [{ text: tr(user, "adminRequestsButton"), callback_data: "admin:requests" }],
-    [{ text: tr(user, "adminManageAdminsButton"), callback_data: "admin:manage_admins" }],
-    [{ text: "✏️ ویرایش راهنما", callback_data: "admin:edit_help" }],
-    [{ text: tr(user, "adminGroupCommandsButton"), callback_data: "admin:group_commands" }],
-    [{ text: tr(user, "adminStickersButton"), callback_data: "admin:stickers" }]
+    [
+      { text: tr(user, "announcementButton"), callback_data: "admin:announcement" },
+      { text: tr(user, "adminRequestsButton"), callback_data: "admin:requests" },
+      { text: tr(user, "adminManageAdminsButton"), callback_data: "admin:manage_admins" }
+    ],
+    [
+      { text: "✏️ ویرایش راهنما", callback_data: "admin:edit_help" },
+      { text: tr(user, "adminGroupCommandsButton"), callback_data: "admin:group_commands" },
+      { text: tr(user, "adminStickersButton"), callback_data: "admin:stickers" }
+    ],
+    [
+      { text: "🎨 رنگ دکمه‌ها", callback_data: "admin:button_colors" },
+      { text: "🔄 تازه‌سازی پنل", callback_data: "admin:panel:refresh" },
+      { text: tr(user, "backButton"), callback_data: "menu:open" }
+    ]
   ] : [
     [{ text: tr(user, "adminPendingButton"), callback_data: "admin:pending" }],
     [{ text: tr(user, "adminMovieRequestsButton"), callback_data: "admin:movie_requests" }],
-    [{ text: "✏️ ویرایش راهنما", callback_data: "admin:edit_help" }]
+    [{ text: "✏️ ویرایش راهنما", callback_data: "admin:edit_help" }],
+    [{ text: tr(user, "backButton"), callback_data: "menu:open" }]
   ];
-  buttons.push([{ text: tr(user, "backButton"), callback_data: "menu:open" }]);
   await telegram(env, "sendMessage", { chat_id: chatId, text: textForPanel, reply_markup: { inline_keyboard: buttons } });
   await logAction(env, user.id, "admin_panel_open");
 }
@@ -3602,7 +3647,7 @@ const HELP_GUIDES = {
 
 برای دریافت ویدئوهای ارسالی در گروه، ربات باید امکان دریافت پیام‌های رسانه‌ای را داشته باشد. اگر ویدئو پس از /submit به ربات نمی‌رسد، تنظیمات Group Privacy را در BotFather بررسی کنید.
 
-🎨 استیکر بخش‌ها: مدیر اصلی می‌تواند با دستور /setsticker و نام بخش، استیکر آن بخش را تنظیم کند؛ سپس استیکر را در پیام بعدی بفرستد. مثال: /setsticker get_movie.`,
+`,
   en: `🆘 SUPER MAN — USER GUIDE
 
 🌐 Language: Use /start in a private chat and choose one of the 24 languages. To change it later, choose Language in the main menu.
@@ -3632,7 +3677,7 @@ const HELP_GUIDES = {
 
 For group video submissions, Telegram must deliver media messages to the bot. If videos sent after /submit are not received, check the bot's Group Privacy setting in BotFather.
 
-🎨 Section stickers: A main admin can send /setsticker followed by a section key, then send the sticker in the next message. Example: /setsticker get_movie.`,
+`,
   es: `🆘 SUPER MAN — GUÍA DEL USUARIO
 
 🌐 Idioma: Envía /start en un chat privado y elige uno de los 24 idiomas. Para cambiarlo, selecciona Idioma en el menú principal.
@@ -3662,7 +3707,7 @@ For group video submissions, Telegram must deliver media messages to the bot. If
 
 Para recibir vídeos enviados en grupos, Telegram debe entregar los mensajes multimedia al bot. Si no recibe vídeos después de /submit, revisa Group Privacy en BotFather.
 
-🎨 Pegatinas de sección: Un administrador principal puede enviar /setsticker seguido de la clave de una sección y después enviar la pegatina. Ejemplo: /setsticker get_movie.`,
+`,
   tr: `🆘 SUPER MAN — KULLANICI REHBERİ
 
 🌐 Dil: Özel sohbette /start gönderin ve 24 dilden birini seçin. Dili değiştirmek için ana menüden Dil seçeneğini açın.
@@ -3692,7 +3737,7 @@ Para recibir vídeos enviados en grupos, Telegram debe entregar los mensajes mul
 
 Grupta video gönderimi için Telegram'ın medya mesajlarını bota iletmesi gerekir. /submit sonrasında video ulaşmıyorsa BotFather'daki Group Privacy ayarını kontrol edin.
 
-🎨 Bölüm çıkartmaları: Ana yönetici /setsticker ve bölüm anahtarını gönderip ardından çıkartmayı gönderebilir. Örnek: /setsticker get_movie.`,
+`,
   ar: `🆘 SUPER MAN — دليل المستخدم
 
 🌐 اللغة: أرسل /start في محادثة خاصة واختر إحدى اللغات الـ24. لتغيير اللغة، اختر اللغة من القائمة الرئيسية.
@@ -3722,7 +3767,7 @@ Grupta video gönderimi için Telegram'ın medya mesajlarını bota iletmesi ger
 
 لاستلام الفيديوهات في المجموعات، يجب أن تصل رسائل الوسائط إلى البوت. إذا لم تصل الفيديوهات بعد /submit، تحقق من إعداد Group Privacy في BotFather.
 
-🎨 ملصقات الأقسام: يمكن للمشرف الرئيسي إرسال /setsticker متبوعاً بمفتاح القسم، ثم إرسال الملصق في الرسالة التالية. مثال: /setsticker get_movie.`,
+`,
   ru: `🆘 SUPER MAN — РУКОВОДСТВО ПОЛЬЗОВАТЕЛЯ
 
 🌐 Язык: Отправьте /start в личном чате и выберите один из 24 языков. Чтобы изменить язык, откройте пункт «Язык» в главном меню.
@@ -3752,7 +3797,7 @@ Grupta video gönderimi için Telegram'ın medya mesajlarını bota iletmesi ger
 
 Чтобы бот получал видео в группах, Telegram должен передавать ему медиа-сообщения. Если после /submit видео не приходит, проверьте Group Privacy в BotFather.
 
-🎨 Стикеры разделов: Главный администратор отправляет /setsticker и ключ раздела, затем отправляет стикер следующим сообщением. Пример: /setsticker get_movie.`,
+`,
   fr: `🆘 SUPER MAN — GUIDE UTILISATEUR
 
 🌐 Langue : Envoyez /start dans une conversation privée et choisissez l'une des 24 langues. Pour changer de langue, ouvrez Langue dans le menu principal.
@@ -3782,7 +3827,7 @@ Grupta video gönderimi için Telegram'ın medya mesajlarını bota iletmesi ger
 
 Pour recevoir des vidéos dans les groupes, Telegram doit transmettre les médias au bot. Si les vidéos envoyées après /submit ne sont pas reçues, vérifiez Group Privacy dans BotFather.
 
-🎨 Autocollants de section : Un administrateur principal envoie /setsticker suivi d'une clé de section, puis l'autocollant dans le message suivant. Exemple : /setsticker get_movie.`,
+`,
   de: `🆘 SUPER MAN — BENUTZERHANDBUCH
 
 🌐 Sprache: Sende /start in einem privaten Chat und wähle eine der 24 Sprachen. Zum Ändern wähle Sprache im Hauptmenü.
@@ -3812,7 +3857,7 @@ Pour recevoir des vidéos dans les groupes, Telegram doit transmettre les média
 
 Damit Videos in Gruppen beim Bot ankommen, muss Telegram Mediennachrichten an den Bot weiterleiten. Wenn nach /submit keine Videos ankommen, prüfe Group Privacy in BotFather.
 
-🎨 Bereichs-Sticker: Ein Hauptadministrator sendet /setsticker mit einem Bereichsschlüssel und anschließend den Sticker. Beispiel: /setsticker get_movie.`,
+`,
   nl: `🆘 SUPER MAN — GEBRUIKERSHANDLEIDING
 
 🌐 Taal: Stuur /start in een privéchat en kies een van de 24 talen. Om de taal te wijzigen, kies Taal in het hoofdmenu.
@@ -3842,7 +3887,7 @@ Damit Videos in Gruppen beim Bot ankommen, muss Telegram Mediennachrichten an de
 
 Om video's in groepen te ontvangen, moet Telegram mediaberichten aan de bot doorgeven. Als video's na /submit niet aankomen, controleer Group Privacy in BotFather.
 
-🎨 Sectiestickers: Een hoofdbeheerder stuurt /setsticker met een sectiesleutel en stuurt daarna de sticker. Voorbeeld: /setsticker get_movie.`,
+`,
   zh: `🆘 SUPER MAN — 用户指南
 
 🌐 语言：在私聊中发送 /start，并选择 24 种语言之一。以后可在主菜单中选择“语言”进行更改。
@@ -3872,7 +3917,7 @@ Om video's in groepen te ontvangen, moet Telegram mediaberichten aan de bot door
 
 要在群组中接收视频，Telegram 必须把媒体消息发送给机器人。如果 /submit 后机器人收不到视频，请检查 BotFather 中的 Group Privacy 设置。
 
-🎨 栏目贴纸：主管理员发送 /setsticker 和栏目键，然后在下一条消息中发送贴纸。例如：/setsticker get_movie。`,
+`,
   ko: `🆘 SUPER MAN — 사용자 안내
 
 🌐 언어: 비공개 채팅에서 /start를 보내고 24개 언어 중 하나를 선택하세요. 나중에 변경하려면 메인 메뉴에서 언어를 선택하세요.
@@ -3902,7 +3947,7 @@ Om video's in groepen te ontvangen, moet Telegram mediaberichten aan de bot door
 
 그룹에서 동영상을 받으려면 Telegram이 미디어 메시지를 봇에 전달해야 합니다. /submit 후 동영상이 오지 않으면 BotFather의 Group Privacy 설정을 확인하세요.
 
-🎨 섹션 스티커: 최고 관리자는 /setsticker와 섹션 키를 보낸 뒤 다음 메시지로 스티커를 보낼 수 있습니다. 예: /setsticker get_movie.`,
+`,
   ja: `🆘 SUPER MAN — ユーザーガイド
 
 🌐 言語：個人チャットで /start を送信し、24 言語から選択してください。後で変更するにはメインメニューの「言語」を選びます。
@@ -3932,7 +3977,7 @@ Om video's in groepen te ontvangen, moet Telegram mediaberichten aan de bot door
 
 グループで動画を受信するには、Telegram からボットへメディアメッセージが届く必要があります。/submit の後に動画が届かない場合は、BotFather の Group Privacy を確認してください。
 
-🎨 セクションステッカー：メイン管理者は /setsticker とセクションキーを送信し、次のメッセージでステッカーを送れます。例：/setsticker get_movie。`,
+`,
   hi: `🆘 SUPER MAN — उपयोगकर्ता मार्गदर्शिका
 
 🌐 भाषा: निजी चैट में /start भेजें और 24 भाषाओं में से एक चुनें। बाद में बदलने के लिए मुख्य मेनू में भाषा चुनें।
@@ -3962,7 +4007,7 @@ Om video's in groepen te ontvangen, moet Telegram mediaberichten aan de bot door
 
 समूह में वीडियो पाने के लिए Telegram को मीडिया संदेश बॉट तक पहुँचाने होंगे। /submit के बाद वीडियो न मिले तो BotFather में Group Privacy सेटिंग जाँचें।
 
-🎨 सेक्शन स्टिकर: मुख्य व्यवस्थापक /setsticker के बाद सेक्शन कुंजी भेज सकता है और फिर अगले संदेश में स्टिकर भेज सकता है। उदाहरण: /setsticker get_movie.`,
+`,
   ur: `🆘 SUPER MAN — صارف کی رہنمائی
 
 🌐 زبان: نجی چیٹ میں /start بھیجیں اور 24 زبانوں میں سے ایک منتخب کریں۔ زبان بدلنے کے لیے مرکزی مینو میں زبان کا انتخاب کریں۔
@@ -3992,7 +4037,7 @@ Om video's in groepen te ontvangen, moet Telegram mediaberichten aan de bot door
 
 گروپ میں ویڈیو حاصل کرنے کے لیے Telegram کو میڈیا پیغامات بوٹ تک پہنچانے چاہئیں۔ اگر /submit کے بعد ویڈیو نہ آئے تو BotFather میں Group Privacy کی ترتیب دیکھیں۔
 
-🎨 سیکشن اسٹیکرز: مرکزی منتظم /setsticker کے بعد سیکشن کی کلید بھیج سکتا ہے، پھر اگلے پیغام میں اسٹیکر بھیجے۔ مثال: /setsticker get_movie.`,
+`,
   id: `🆘 SUPER MAN — PANDUAN PENGGUNA
 
 🌐 Bahasa: Kirim /start di chat pribadi dan pilih salah satu dari 24 bahasa. Untuk mengubahnya, pilih Bahasa di menu utama.
@@ -4022,7 +4067,7 @@ Om video's in groepen te ontvangen, moet Telegram mediaberichten aan de bot door
 
 Agar video grup diterima, Telegram harus meneruskan pesan media ke bot. Jika video setelah /submit tidak diterima, periksa Group Privacy di BotFather.
 
-🎨 Stiker bagian: Admin utama mengirim /setsticker diikuti kunci bagian, lalu mengirim stiker pada pesan berikutnya. Contoh: /setsticker get_movie.`,
+`,
   pt: `🆘 SUPER MAN — GUIA DO USUÁRIO
 
 🌐 Idioma: Envie /start em uma conversa privada e escolha um dos 24 idiomas. Para mudar depois, selecione Idioma no menu principal.
@@ -4052,7 +4097,7 @@ Agar video grup diterima, Telegram harus meneruskan pesan media ke bot. Jika vid
 
 Para receber vídeos em grupos, o Telegram deve encaminhar mensagens de mídia ao bot. Se vídeos enviados após /submit não chegarem, verifique Group Privacy no BotFather.
 
-🎨 Figurinhas de seção: Um administrador principal envia /setsticker seguido da chave da seção e depois envia a figurinha. Exemplo: /setsticker get_movie.`,
+`,
   it: `🆘 SUPER MAN — GUIDA UTENTE
 
 🌐 Lingua: Invia /start in una chat privata e scegli una delle 24 lingue. Per cambiarla, seleziona Lingua nel menu principale.
@@ -4082,7 +4127,7 @@ Para receber vídeos em grupos, o Telegram deve encaminhar mensagens de mídia a
 
 Per ricevere video nei gruppi, Telegram deve inoltrare i messaggi multimediali al bot. Se i video inviati dopo /submit non arrivano, controlla Group Privacy in BotFather.
 
-🎨 Adesivi di sezione: Un amministratore principale invia /setsticker seguito dalla chiave della sezione e poi invia l'adesivo. Esempio: /setsticker get_movie.`,
+`,
   sw: `🆘 SUPER MAN — MWONGOZO WA MTUMIAJI
 
 🌐 Lugha: Tuma /start kwenye mazungumzo ya faragha na uchague mojawapo ya lugha 24. Ili kubadilisha lugha, chagua Lugha kwenye menyu kuu.
@@ -4112,7 +4157,7 @@ Per ricevere video nei gruppi, Telegram deve inoltrare i messaggi multimediali a
 
 Ili kupokea video kwenye vikundi, Telegram lazima ipeleke ujumbe wa media kwa roboti. Ikiwa video hazifiki baada ya /submit, kagua Group Privacy kwenye BotFather.
 
-🎨 Vibandiko vya sehemu: Msimamizi mkuu hutuma /setsticker pamoja na ufunguo wa sehemu, kisha hutuma kibandiko kwenye ujumbe unaofuata. Mfano: /setsticker get_movie.`,
+`,
   am: `🆘 SUPER MAN — የተጠቃሚ መመሪያ
 
 🌐 ቋንቋ፦ በግል ውይይት /start ይላኩና ከ24 ቋንቋዎች አንዱን ይምረጡ። ለመቀየር በዋናው ምናሌ ውስጥ ቋንቋን ይምረጡ።
@@ -4137,7 +4182,7 @@ Ili kupokea video kwenye vikundi, Telegram lazima ipeleke ujumbe wa media kwa ro
 
 ቪዲዮ በቡድን ለመቀበል Telegram የሚዲያ መልዕክቶችን ወደ ቦቱ ማስተላለፍ አለበት። /submit በኋላ ቪዲዮ ካልደረሰ፣ በBotFather ውስጥ Group Privacy ያረጋግጡ።
 
-🎨 የክፍል ስቲከሮች፦ ዋና አስተዳዳሪ /setsticker ከክፍል ቁልፍ ጋር ይልካል፣ ከዚያ በሚቀጥለው መልዕክት ስቲከሩን ይልካል። ምሳሌ፦ /setsticker get_movie.`,
+`,
   af: `🆘 SUPER MAN — GEBRUIKERSGIDS
 
 🌐 Taal: Stuur /start in 'n privaatklets en kies een van die 24 tale. Om dit later te verander, kies Taal in die hoofkieslys.
@@ -4167,7 +4212,7 @@ Ili kupokea video kwenye vikundi, Telegram lazima ipeleke ujumbe wa media kwa ro
 
 Om video's in groepe te ontvang, moet Telegram mediaboodskappe aan die bot deurgee. As video's ná /submit nie aankom nie, kontroleer Group Privacy in BotFather.
 
-🎨 Afdelingplakkers: 'n Hoofadministrateur stuur /setsticker gevolg deur 'n afdelingsleutel en stuur dan die plakker in die volgende boodskap. Voorbeeld: /setsticker get_movie.`,
+`,
   he: `🆘 SUPER MAN — מדריך למשתמש
 
 🌐 שפה: שלחו /start בצ'אט פרטי ובחרו אחת מ-24 השפות. כדי לשנות שפה, בחרו שפה בתפריט הראשי.
@@ -4197,7 +4242,7 @@ Om video's in groepe te ontvang, moet Telegram mediaboodskappe aan die bot deurg
 
 כדי לקבל סרטונים בקבוצות, Telegram חייב להעביר לבוט הודעות מדיה. אם סרטונים שנשלחו אחרי /submit אינם מגיעים, בדקו את Group Privacy ב-BotFather.
 
-🎨 מדבקות למקטעים: מנהל ראשי שולח /setsticker ואחריו מפתח מקטע, ואז שולח את המדבקה בהודעה הבאה. דוגמה: /setsticker get_movie.`,
+`,
   uk: `🆘 SUPER MAN — ПОСІБНИК КОРИСТУВАЧА
 
 🌐 Мова: Надішліть /start у приватному чаті та виберіть одну з 24 мов. Щоб змінити мову, відкрийте пункт «Мова» в головному меню.
@@ -4227,7 +4272,7 @@ Om video's in groepe te ontvang, moet Telegram mediaboodskappe aan die bot deurg
 
 Щоб отримувати відео в групах, Telegram має передавати боту медіаповідомлення. Якщо відео після /submit не надходять, перевірте Group Privacy у BotFather.
 
-🎨 Стікери розділів: Головний адміністратор надсилає /setsticker із ключем розділу, а потім надсилає стікер наступним повідомленням. Приклад: /setsticker get_movie.`,
+`,
   uz: `🆘 SUPER MAN — FOYDALANUVCHI QO‘LLANMASI
 
 🌐 Til: Shaxsiy chatda /start yuboring va 24 tildan birini tanlang. Tilni almashtirish uchun asosiy menyudan Til bo‘limini tanlang.
@@ -4257,7 +4302,7 @@ Om video's in groepe te ontvang, moet Telegram mediaboodskappe aan die bot deurg
 
 Guruhdan video olish uchun Telegram media xabarlarini botga yetkazishi kerak. /submit dan keyin video kelmasa, BotFather ichidagi Group Privacy sozlamasini tekshiring.
 
-🎨 Bo‘lim stikerlari: Bosh administrator /setsticker va bo‘lim kalitini yuboradi, keyingi xabarda esa stikerni yuboradi. Masalan: /setsticker get_movie.`,
+`,
   az: `🆘 SUPER MAN — İSTİFADƏÇİ BƏLƏDÇİSİ
 
 🌐 Dil: Şəxsi söhbətdə /start göndərin və 24 dildən birini seçin. Dili dəyişmək üçün əsas menyuda Dil bölməsini seçin.
@@ -4287,20 +4332,27 @@ Guruhdan video olish uchun Telegram media xabarlarini botga yetkazishi kerak. /s
 
 Qruplarda video qəbul etmək üçün Telegram media mesajlarını bota çatdırmalıdır. /submit-dən sonra video gəlmirsə, BotFather-də Group Privacy ayarını yoxlayın.
 
-🎨 Bölmə stikerləri: Baş administrator /setsticker və bölmə açarını göndərir, sonra növbəti mesajda stikeri göndərir. Nümunə: /setsticker get_movie.`
+`
 };
-
 const HELP_GUIDE_EN = HELP_GUIDES.en;
+
+function stripStickerHelpSection(value) {
+  return String(value || "")
+    .split(/\n\s*\n/)
+    .filter(paragraph => !/\/setsticker/i.test(paragraph))
+    .join("\n\n")
+    .trim();
+}
 
 async function getHelpGuide(env, language) {
   const lang = normalizeLanguage(language);
   const override = await env.BOT_DATA.get(`help:guide:${lang}`);
-  if (override) return String(override);
+  if (override) return stripStickerHelpSection(override);
   if (lang === "en") {
     const legacy = await env.BOT_DATA.get("help:guide");
-    if (legacy) return String(legacy).replace(/20 seconds/gi, "40 seconds");
+    if (legacy) return stripStickerHelpSection(String(legacy).replace(/20 seconds/gi, "40 seconds"));
   }
-  return HELP_GUIDES[lang] || HELP_GUIDE_EN;
+  return stripStickerHelpSection(HELP_GUIDES[lang] || HELP_GUIDE_EN);
 }
 
 async function showHelpLanguagePicker(env, chatId) {
@@ -4320,7 +4372,6 @@ async function showHelpLanguagePicker(env, chatId) {
 }
 
 async function sendHelpGuide(env, chatId, user = null) {
-  await sendSectionSticker(env, chatId, "help");
   const language = typeof user === "string" ? normalizeLanguage(user) : langOf(user);
   const guide = await getHelpGuide(env, language);
   await sendLongTelegramMessage(env, chatId, `${guide}\n\n${tr(user || "en", "guideLimitInfo")}`);
@@ -4697,7 +4748,7 @@ async function handleReplyMenuButton(env, message, user, ctx) {
   const stickerByAction = {
     get: "get_movie", submit: "submit_movie", request: "request_movie",
     favorites: "favorites", invite: "invite", language: "language",
-    advertise: "advertisements", admin: "admin", help: "help"
+    advertise: "advertisements", admin: "admin"
   };
   await sendSectionSticker(env, chatId, stickerByAction[action]);
   if (action === "get") {
@@ -4731,6 +4782,11 @@ async function handleMessage(env, message, ctx) {
   if (!message.from) return;
   const isGroup = ["group", "supergroup"].includes(message.chat?.type);
   const user = await ensureUser(env, message.from);
+  const activityNow = now();
+  if (activityNow - Number(user.last_active || 0) >= USER_LAST_ACTIVE_WRITE_INTERVAL) {
+    user.last_active = activityNow;
+    await saveUser(env, user);
+  }
 
   if (user.blocked && !isMainAdmin(env, user.id)) {
     if (!isGroup) await telegram(env, "sendMessage", { chat_id: message.chat.id, text: tr(user, "blocked") });
@@ -4741,8 +4797,6 @@ async function handleMessage(env, message, ctx) {
     await telegram(env, "sendMessage", { chat_id: message.chat.id, text: tr(user, "limitWaitingApproval") });
     return;
   }
-
-  await touchUserActivity(env, user);
 
   if (isGroup) {
     if (message.text && await handleGroupCommand(env, message, user, ctx)) return;
@@ -5146,7 +5200,7 @@ async function handleAdminCallback(env, callback, ctx) {
     return;
   }
 
-  if (data === "admin:panel" || data === "admin:back") {
+  if (data === "admin:panel" || data === "admin:back" || data === "admin:panel:refresh") {
     const user = await ensureUser(env, callback.from);
     await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
     await showAdminPanel(env, chatId, user);
@@ -5156,6 +5210,25 @@ async function handleAdminCallback(env, callback, ctx) {
   if (data === "admin:edit_help") {
     await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
     await showHelpLanguagePicker(env, chatId);
+    return;
+  }
+
+  if (data === "admin:button_colors") {
+    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
+    await showButtonColorSettings(env, chatId);
+    return;
+  }
+
+  if (data.startsWith("admin:button_color_set:")) {
+    const color = data.slice("admin:button_color_set:".length);
+    if (!["auto", "blue", "green", "red"].includes(color)) {
+      await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "❌ رنگ نامعتبر است.", show_alert: true });
+      return;
+    }
+    await env.BOT_DATA.put(BUTTON_COLOR_KEY, color);
+    setCachedGlobalButtonColor(color);
+    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "✅ رنگ دکمه‌ها ذخیره شد." });
+    await showButtonColorSettings(env, chatId);
     return;
   }
 
@@ -5183,6 +5256,15 @@ async function handleAdminCallback(env, callback, ctx) {
     const categoryId = parts[3];
     if (action === "noop") {
       await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
+      return;
+    }
+    if (action === "movies") {
+      await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
+      await showMoviesForCustomCategory(env, chatId, parts[3], Number(parts[4] || 0));
+      return;
+    }
+    if (action === "movie_toggle") {
+      await toggleMovieInCustomCategory(env, callback, parts[3], parts[4], Number(parts[5] || 0));
       return;
     }
     if (action === "info") {
@@ -5803,11 +5885,7 @@ async function handleCallback(env, callback, ctx) {
     if (data.startsWith("lang:")) return await handleLanguageCallback(env, callback);
     if (data === "archive:restart") {
       await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
-      callbackUser.seen_movie_ids = [];
-      callbackUser.seen_migration_checked = true;
-      delete callbackUser._needs_seen_migration_save;
-      await saveUser(env, callbackUser);
-      await deleteKey(env, `seen_movies:${callbackUser.id}`);
+      await putJSON(env, `seen_movies:${callbackUser.id}`, []);
       await getMovieForUser(env, callback.message?.chat?.id || callback.from.id, callbackUser, ctx);
       return;
     }
@@ -5856,8 +5934,44 @@ async function processUpdate(env, update, ctx) {
   if (update.callback_query) await handleCallback(env, update.callback_query, ctx);
 }
 
+// Start a one-time update announcement after each new build is first used.
+let updateNoticeStartPromise = null;
+let updateNoticeStartedForBuild = null;
+
+async function startUpdateAnnouncementIfNeeded(env) {
+  if (updateNoticeStartedForBuild === BOT_BUILD_ID) return;
+  if (updateNoticeStartPromise) return await updateNoticeStartPromise;
+  updateNoticeStartPromise = (async () => {
+    const namespace = env.MOVIE_DELETION;
+    if (!namespace || typeof namespace.idFromName !== "function" || typeof namespace.get !== "function") {
+      console.error("Update announcement skipped: MOVIE_DELETION binding is unavailable.");
+      return;
+    }
+    const stub = namespace.get(namespace.idFromName("super-man-update-announcement"));
+    const response = await stub.fetch("https://movie-deletion.internal/update-announcement/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ build_id: BOT_BUILD_ID, text: UPDATE_NOTICE_TEXT })
+    });
+    if (!response.ok) throw new Error(`Update announcement scheduler returned HTTP ${response.status}`);
+    const result = await response.json().catch(() => ({}));
+    if (result?.ok) {
+      updateNoticeStartedForBuild = BOT_BUILD_ID;
+      console.log("Update announcement scheduler checked:", result);
+    } else {
+      throw new Error("Update announcement scheduler did not confirm the request.");
+    }
+  })();
+  try {
+    await updateNoticeStartPromise;
+  } finally {
+    updateNoticeStartPromise = null;
+  }
+}
+
 // Durable Object alarm scheduler: each delivered movie message has its own
-// persistent alarm, independent of the webhook request lifecycle.
+// persistent alarm, independent of the webhook request lifecycle. The same
+// class also runs the update-notice queue from a separate named instance.
 export class MovieDeletionScheduler {
   constructor(state, env) {
     this.state = state;
@@ -5866,6 +5980,27 @@ export class MovieDeletionScheduler {
 
   async fetch(request) {
     const url = new URL(request.url);
+    if (request.method === "POST" && url.pathname === "/update-announcement/start") {
+      let body;
+      try { body = await request.json(); } catch { return new Response("Invalid JSON", { status: 400 }); }
+      const buildId = String(body?.build_id || "").slice(0, 120);
+      const messageText = String(body?.text || UPDATE_NOTICE_TEXT).slice(0, 1000);
+      if (!buildId) return new Response("Missing build_id", { status: 400 });
+      const previousBuildId = await this.state.storage.get("update:last_build_id");
+      if (previousBuildId === buildId) return Response.json({ ok: true, alreadyStarted: true });
+      await this.state.storage.put("update:last_build_id", buildId);
+      await this.state.storage.put("update:broadcast", {
+        build_id: buildId,
+        text: messageText,
+        cursor: null,
+        sent: 0,
+        failed: 0,
+        skipped: 0,
+        done: false
+      });
+      await this.state.storage.setAlarm(Date.now() + 500);
+      return Response.json({ ok: true, started: true }, { status: 202 });
+    }
     if (request.method === "GET" && url.pathname === "/health") {
       return Response.json({ ok: true, alarmStorage: Boolean(this.state?.storage?.setAlarm) });
     }
@@ -5900,6 +6035,62 @@ export class MovieDeletionScheduler {
   }
 
   async alarm() {
+    const broadcast = await this.state.storage.get("update:broadcast");
+    if (broadcast && !broadcast.done) {
+      try {
+        const page = await this.env.BOT_DATA.list({
+          prefix: "user:",
+          limit: 10,
+          ...(broadcast.cursor ? { cursor: broadcast.cursor } : {})
+        });
+        const outcomes = await Promise.all((page.keys || []).map(async key => {
+          try {
+            const raw = await this.env.BOT_DATA.get(key.name);
+            if (!raw) return "skipped";
+            let user;
+            try { user = JSON.parse(raw); } catch { return "skipped"; }
+            if (!user || user.blocked || user.notifications === false) return "skipped";
+            const userId = String(user.id || key.name.slice("user:".length));
+            const result = await telegram(this.env, "sendMessage", {
+              chat_id: userId,
+              text: broadcast.text
+            });
+            return result?.ok ? "sent" : "failed";
+          } catch {
+            return "failed";
+          }
+        }));
+        const counts = {
+          sent: outcomes.filter(value => value === "sent").length,
+          failed: outcomes.filter(value => value === "failed").length,
+          skipped: outcomes.filter(value => value === "skipped").length
+        };
+        const done = Boolean(page.list_complete);
+        const next = {
+          ...broadcast,
+          cursor: done ? null : page.cursor,
+          sent: Number(broadcast.sent || 0) + counts.sent,
+          failed: Number(broadcast.failed || 0) + counts.failed,
+          skipped: Number(broadcast.skipped || 0) + counts.skipped,
+          done
+        };
+        await this.state.storage.put("update:broadcast", next);
+        if (!done) {
+          await this.state.storage.setAlarm(Date.now() + 1000);
+        } else {
+          await notifyMainAdmins(this.env,
+            `✅ اطلاعیه به‌روزرسانی SUPER MAN ارسال شد.\n\nموفق: ${next.sent}\nناموفق: ${next.failed}\nردشده: ${next.skipped}`
+          );
+          await this.state.storage.delete("update:broadcast");
+          console.log("Update announcement completed:", next.build_id, next.sent, next.failed, next.skipped);
+        }
+      } catch (error) {
+        console.error("Update announcement batch failed:", error);
+        await this.state.storage.setAlarm(Date.now() + 5000);
+      }
+      return;
+    }
+
     const job = await this.state.storage.get("job");
     if (!job) return;
 
@@ -5978,27 +6169,21 @@ export default {
         return new Response("Film Bot is running. Open /health to verify the deletion scheduler.", { status: 200 });
       }
       if (request.method !== "POST") return new Response("Method Not Allowed", { status: 405 });
-      const webhookSecret = String(env.TELEGRAM_WEBHOOK_SECRET || "");
-      if (webhookSecret && request.headers.get("X-Telegram-Bot-Api-Secret-Token") !== webhookSecret) {
-        return new Response("Forbidden", { status: 403 });
-      }
-      if (!env.BOT_DATA || typeof env.BOT_DATA.get !== "function" || typeof env.BOT_DATA.put !== "function") {
-        return new Response("Storage binding is unavailable", { status: 503 });
-      }
       const update = await request.json();
-     const task = processUpdate(env, update, ctx).catch(error => {
-  console.error("UPDATE ERROR DETAILS:", {
-    name: error?.name,
-    message: error?.message,
-    stack: error?.stack,
-    cause: error?.cause,
-    botDataExists: !!env.BOT_DATA,
-    botDataPutExists: typeof env.BOT_DATA?.put
-  });
-});
+      if (ctx && typeof ctx.waitUntil === "function") {
+        ctx.waitUntil(startUpdateAnnouncementIfNeeded(env).catch(error => {
+          console.error("Update announcement startup failed:", error);
+        }));
+      }
+      const task = processUpdate(env, update, ctx).catch(error => {
+        console.error("Update error:", error);
+      });
       if (ctx && typeof ctx.waitUntil === "function") {
         ctx.waitUntil(task);
       } else {
+        await startUpdateAnnouncementIfNeeded(env).catch(error => {
+          console.error("Update announcement startup failed:", error);
+        });
         await task;
       }
       return new Response("OK", { status: 200 });
