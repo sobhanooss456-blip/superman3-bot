@@ -1,5 +1,8 @@
-const BOT_BUILD_ID = "superman-2026-12-06-main-owner-detection-v1";
+const BOT_BUILD_ID = "superman-2026-12-06-review-captions-colors-v2";
 const UPDATE_NOTICE_TEXT = "🎉 SUPER MAN has been updated!\n\nThank you for being with us. To explore the latest improvements and features, please send /start to the bot. We hope you enjoy the updated experience.";
+// Use "users" when a release changes user-facing features; use "admins" for admin-only releases.
+// This release changes the movie captions and visible links, so users should be notified.
+const UPDATE_NOTICE_AUDIENCE = "users";
 const USER_LAST_ACTIVE_WRITE_INTERVAL = 15 * 60 * 1000;
 const MOVIE_COOLDOWN = 0;
 const AUTO_DELETE_TIME = 40_000;
@@ -437,6 +440,21 @@ async function notifyMainAdmins(env, text) {
     text
   }).catch(error => {
     console.error("Main admin notification error:", chatId, error);
+    return null;
+  })));
+}
+
+async function getAllAdminIds(env) {
+  return [...new Set([...getMainAdminIds(env), ...(await approvedAdmins(env)).map(String)])];
+}
+
+async function notifyAllAdmins(env, text) {
+  const ids = await getAllAdminIds(env);
+  await Promise.all(ids.map(chatId => telegram(env, "sendMessage", {
+    chat_id: chatId,
+    text
+  }).catch(error => {
+    console.error("Admin notification error:", chatId, error);
     return null;
   })));
 }
@@ -1996,7 +2014,7 @@ async function recordHistory(env, user, media) {
 }
 
 function cleanMovieCaptionBase(caption) {
-  const metadataLine = /^(?:(?:👁\s*)?(?:بازدید|views)\s*[:：]|(?:⭐\s*)?(?:امتیاز|rating)\s*[:：]|(?:👥\s*)?(?:رأی|رای|votes)\s*[:：]|(?:🌍\s*)?(?:کشور|country)\s*[:：]|🌍\s*.+|🆔\s*|📢\s*@Super_Pump2|⏱\s*(?:این فیلم بعد|this movie will be deleted)|🗑\s*(?:فیلم حذف شد|movie deleted))/i;
+  const metadataLine = /^(?:(?:👁\s*)?(?:بازدید|views)\s*[:：]|(?:⭐\s*)?(?:امتیاز|rating)\s*[:：]|(?:👥\s*)?(?:رأی|رای|votes)\s*[:：]|(?:🌍\s*)?(?:کشور|country)\s*[:：]|🌍\s*.+|🆔\s*|(?:📢\s*)?@Super_Pump2|(?:🤖\s*)?@superman456bot|𝗦𝘂𝗽𝗲𝗿\s+𝗠𝗮𝗻|SUPER\s+MAN|⏱\s*(?:این فیلم بعد|this movie will be deleted)|🗑\s*(?:فیلم حذف شد|movie deleted))/i;
   return String(caption || "")
     .split(/\r?\n/)
     .filter(line => !metadataLine.test(line.trim()))
@@ -2005,32 +2023,46 @@ function cleanMovieCaptionBase(caption) {
     .trim();
 }
 
+function escapeHtmlText(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function truncateEscapedHtmlText(value, maxLength) {
+  if (maxLength <= 0) return "";
+  let result = "";
+  for (const character of String(value || "")) {
+    const escaped = escapeHtmlText(character);
+    if (result.length + escaped.length > maxLength) break;
+    result += escaped;
+  }
+  return result.trimEnd();
+}
+
 async function buildMovieCaption(env, movie, user, { includeDeleteNotice = true, ratingInfo = null } = {}) {
   const info = ratingInfo || await movieRatingInfo(env, movie.id);
-  const id = movie.movie_code || movie.id;
   const metadataOnly = Boolean(movie.metadata_only);
   const originalBase = metadataOnly ? "" : cleanMovieCaptionBase(movie.caption);
   const base = originalBase || (metadataOnly ? "" : `🎬 ${tr(user, "movieDefaultTitle")}`);
-  const lines = [
-    "𝗦𝘂𝗽𝗲𝗿 𝗠𝗮𝗻",
-    ...(base ? ["", base] : []),
+  const fixedLines = [
+    `👁 ${escapeHtmlText(tr(user, "movieViewsLabel"))}: ${Number(movie.views || 0)}`,
+    `⭐ ${escapeHtmlText(tr(user, "movieRatingLabel"))}: ${info.average ? info.average.toFixed(1) : "0.0"}/5`,
+    `👥 ${escapeHtmlText(tr(user, "movieVotesLabel"))}: ${Number(info.count || 0)}`,
     "",
-    `👁 ${tr(user, "movieViewsLabel")}: ${Number(movie.views || 0)}`,
-    `⭐ ${tr(user, "movieRatingLabel")}: ${info.average ? info.average.toFixed(1) : "0.0"}/5`,
-    `👥 ${tr(user, "movieVotesLabel")}: ${info.count}`,
-    `🆔 ${id}`,
-    "",
-    "📢 @Super_Pump2",
-    "🤖 @superman456bot"
+    '<a href="https://t.me/superman456bot">𝗦𝘂𝗽𝗲𝗿 𝗠𝗮𝗻</a> .= <a href="https://t.me/Super_Pump2">𝗣𝘂𝗠𝗽</a>'
   ];
-  const captionContent = lines.join("\n");
-  if (!includeDeleteNotice) return captionContent.slice(0, 1024);
-  // Keep the 40-second warning visible even when the submitted movie has a long caption.
-  const notice = mediaDeleteNotice(user, movie);
-  const maxBaseLength = Math.max(0, 1024 - notice.length - 2);
-  return `${captionContent.slice(0, maxBaseLength)}\n\n${notice}`;
+  const fixedContent = fixedLines.join("\n");
+  const notice = includeDeleteNotice ? escapeHtmlText(mediaDeleteNotice(user, movie)) : "";
+  const noticeSuffix = notice ? `\n\n${notice}` : "";
+  const basePrefixLength = base ? 2 : 0;
+  const availableForBase = Math.max(0, 1024 - fixedContent.length - noticeSuffix.length - basePrefixLength);
+  const safeBase = base ? truncateEscapedHtmlText(base, availableForBase) : "";
+  const content = safeBase ? `${safeBase}\n\n${fixedContent}` : fixedContent;
+  return `${content}${noticeSuffix}`.slice(0, 1024);
 }
-
 async function movieKeyboard(env, user, movieId, { ratedOverride = null } = {}) {
   const rated = ratedOverride === null
     ? await hasRated(env, movieId, user.id)
@@ -2063,6 +2095,7 @@ async function sendRawMovie(env, chatId, movie, replyMarkup = null) {
     chat_id: chatId,
     protect_content: false,
     ...(typeof movie.caption === "string" && movie.caption.trim() ? { caption: movie.caption } : {}),
+    ...(movie.caption_parse_mode ? { parse_mode: movie.caption_parse_mode } : {}),
     ...(replyMarkup ? { reply_markup: replyMarkup } : {})
   };
   if (movie.type === "photo") return await telegram(env, "sendPhoto", { ...data, photo: movie.file_id });
@@ -2137,7 +2170,7 @@ async function sendUserMovie(env, chatId, movie, user, ctx) {
 
   const caption = await buildMovieCaption(env, movie, user);
   const markup = await movieKeyboard(env, user, movie.id);
-  const result = await sendRawMovie(env, chatId, { ...movie, caption }, markup);
+  const result = await sendRawMovie(env, chatId, { ...movie, caption, caption_parse_mode: "HTML" }, markup);
   if (!result.ok || !result.result?.message_id) return result;
 
   const receivedBefore = Number(user.movies_received || 0);
@@ -2174,6 +2207,7 @@ async function sendUserMovie(env, chatId, movie, user, ctx) {
     chat_id: chatId,
     message_id: messageId,
     caption: refreshedCaption,
+    parse_mode: "HTML",
     reply_markup: markup
   }).catch(() => {});
 
@@ -2391,6 +2425,7 @@ async function rateMovie(env, callback, movieId, rating) {
       chat_id: callback.message.chat.id,
       message_id: callback.message.message_id,
       caption,
+      parse_mode: "HTML",
       reply_markup: markup
     });
     if (!edited?.ok) console.error("Movie rating caption update failed:", edited?.description || "unknown error");
@@ -2532,14 +2567,10 @@ async function sendSubmittedMovieToAdmin(env, adminId, movie) {
     chat_id: adminId,
     text: `${movie.for_limit_unlock ? "🔓 درخواست برداشتن محدودیت دریافت فیلم\n\n" : movie.type === "photo" ? "🖼 عکس جدید برای بررسی\n\n" : "📥 ویدیوی جدید برای بررسی\n\n"}👤 کاربر: ${movie.user_id}\n🕐 ${movie.added_at}`,
     reply_markup: {
-      inline_keyboard: [
-        [{ text: "👀 مشاهده", callback_data: `pending:view:${movie.id}` }],
-        [
-          { text: "✅ تأیید آماتور", callback_data: `pending:approve:${movie.id}:amateur` },
-          { text: "✅ تأیید حرفه‌ای", callback_data: `pending:approve:${movie.id}:professional` }
-        ],
-        [{ text: "❌ رد", callback_data: `pending:reject:${movie.id}` }]
-      ]
+      inline_keyboard: [[
+        { text: "✅ تأیید", callback_data: `pending:approve:${movie.id}` },
+        { text: "❌ رد", callback_data: `pending:reject:${movie.id}` }
+      ]]
     }
   });
   await sendRawMovie(env, adminId, movie).catch(() => {});
@@ -2586,24 +2617,33 @@ async function handleSubmittedMovie(env, message) {
     chat_id: message.chat.id,
     text: receivedText
   });
-  await Promise.all(getMainAdminIds(env).map(adminId => sendSubmittedMovieToAdmin(env, adminId, movie).catch(error => {
+  await Promise.all((await getAllAdminIds(env)).map(adminId => sendSubmittedMovieToAdmin(env, adminId, movie).catch(error => {
     console.error("Submitted movie notification error:", adminId, error);
   })));
 }
 
-async function approvePending(env, movieId, category) {
-  if (!MOVIE_CATEGORIES.has(String(category || ""))) return null;
+async function approvePending(env, movieId, selectedCategories) {
+  const requested = Array.isArray(selectedCategories) ? selectedCategories.map(String) : [String(selectedCategories || "")];
+  const uniqueRequested = [...new Set(requested.filter(Boolean))];
+  const customCategories = await getCustomCategories(env);
+  const allowedCustomIds = new Set(customCategories.map(item => String(item.id)));
+  const categoryIds = uniqueRequested.filter(id => MOVIE_CATEGORIES.has(id) || allowedCustomIds.has(id));
+  if (!categoryIds.length) return null;
+
   const list = await getPending(env);
   const index = list.findIndex(movie => String(movie.id) === String(movieId));
   if (index === -1) return null;
   const movie = list[index];
   list.splice(index, 1);
   await savePending(env, list);
+
   const userId = movie.user_id;
   const unlockLimit = Boolean(movie.for_limit_unlock);
   delete movie.user_id;
   delete movie.for_limit_unlock;
-  movie.category = category;
+  delete movie.review_categories;
+  movie.categories = categoryIds;
+  movie.category = categoryIds.find(id => MOVIE_CATEGORIES.has(id)) || "uncategorized";
   await addMovie(env, movie);
 
   if (unlockLimit && userId) {
@@ -2622,7 +2662,6 @@ async function approvePending(env, movieId, category) {
   movie.limit_unlocked_approved = unlockLimit;
   return movie;
 }
-
 async function rejectPending(env, movieId) {
   const list = await getPending(env);
   const index = list.findIndex(movie => String(movie.id) === String(movieId));
@@ -2639,6 +2678,54 @@ async function rejectPending(env, movieId) {
   }
   return movie;
 }
+async function showPendingCategoryPicker(env, chatId, movieId, page = 0, messageId = null) {
+  const pending = await getPending(env);
+  const movie = pending.find(item => String(item.id) === String(movieId));
+  if (!movie) {
+    await telegram(env, "sendMessage", { chat_id: chatId, text: "❌ این مورد دیگر در صف بررسی نیست." });
+    return;
+  }
+
+  const customCategories = await getCustomCategories(env);
+  const categories = [
+    { id: "amateur", label: "🎞 آماتور" },
+    { id: "professional", label: "🎬 حرفه‌ای" },
+    ...customCategories.map(category => ({
+      id: String(category.id),
+      label: `📂 ${customCategoryLabel(category, "fa")}`
+    }))
+  ];
+  const pageSize = 10;
+  const totalPages = Math.max(1, Math.ceil(categories.length / pageSize));
+  const safePage = Math.max(0, Math.min(Number(page) || 0, totalPages - 1));
+  const selected = new Set(Array.isArray(movie.review_categories) ? movie.review_categories.map(String) : []);
+  const visible = categories.slice(safePage * pageSize, safePage * pageSize + pageSize);
+  const rows = visible.map(category => [{
+    text: `${selected.has(category.id) ? "✅" : "▫️"} ${category.label}`.slice(0, 60),
+    callback_data: `pending:toggle:${movie.id}:${category.id}:${safePage}`
+  }]);
+  const navigation = [];
+  if (safePage > 0) navigation.push({ text: "⬅️ قبلی", callback_data: `pending:page:${movie.id}:${safePage - 1}` });
+  if (safePage < totalPages - 1) navigation.push({ text: "بعدی ➡️", callback_data: `pending:page:${movie.id}:${safePage + 1}` });
+  if (navigation.length) rows.push(navigation);
+  rows.push([{ text: `✅ تأیید نهایی (${selected.size})`, callback_data: `pending:final:${movie.id}` }]);
+  rows.push([{ text: "❌ رد فیلم", callback_data: `pending:reject:${movie.id}` }]);
+
+  const text = `📂 انتخاب دسته‌بندی فیلم\n\nیک یا چند دسته را انتخاب کنید. دسته‌های انتخاب‌شده با ✅ مشخص می‌شوند.\n\nتعداد انتخاب‌شده: ${selected.size}\nصفحه ${safePage + 1} از ${totalPages}\n\nپس از انتخاب دسته‌ها، «تأیید نهایی» را بزنید.`;
+  const markup = { inline_keyboard: rows };
+  if (messageId) {
+    const edited = await telegram(env, "editMessageText", {
+      chat_id: chatId,
+      message_id: messageId,
+      text,
+      reply_markup: markup
+    });
+    if (edited?.ok) return;
+    console.error("Pending category picker edit failed:", edited?.description || "unknown error");
+  }
+  await telegram(env, "sendMessage", { chat_id: chatId, text, reply_markup: markup });
+}
+
 async function showPendingList(env, chatId) {
   const list = await getPending(env);
   if (!list.length) {
@@ -2650,15 +2737,14 @@ async function showPendingList(env, chatId) {
       chat_id: chatId,
       text: `📥 ${movie.type === "photo" ? "عکس" : "ویدیو"} شماره ${index + 1}\n\n👤 کاربر: ${movie.user_id}\n🕐 ${movie.added_at || "-"}`,
       reply_markup: {
-        inline_keyboard: [
-          [{ text: "👀 مشاهده", callback_data: `pending:view:${movie.id}` }],
-          [
-            { text: "✅ تأیید آماتور", callback_data: `pending:approve:${movie.id}:amateur` },
-            { text: "✅ تأیید حرفه‌ای", callback_data: `pending:approve:${movie.id}:professional` }
-          ],
-          [{ text: "❌ رد", callback_data: `pending:reject:${movie.id}` }]
-        ]
+        inline_keyboard: [[
+          { text: "✅ تأیید", callback_data: `pending:approve:${movie.id}` },
+          { text: "❌ رد", callback_data: `pending:reject:${movie.id}` }
+        ]]
       }
+    });
+    await sendRawMovie(env, chatId, movie).catch(error => {
+      console.error("Pending movie preview error:", movie.id, error);
     });
   }
 }
@@ -2738,7 +2824,7 @@ async function showAdminMovie(env, callback, movieId, page, answerCallback = tru
     chat_id: callback.message.chat.id,
     text: `📂 دسته‌های این فیلم: ${[...assignedBuiltins, ...assignedLabels].join("، ") || "⚪ بدون دسته"}`
   });
-  await sendRawMovie(env, callback.message.chat.id, { ...movie, caption }, {
+  await sendRawMovie(env, callback.message.chat.id, { ...movie, caption, caption_parse_mode: "HTML" }, {
     inline_keyboard: [
       [
         { text: `${movieHasCategory(movie, "amateur") ? "✅ " : "▫️ "}🎞 آماتور`, callback_data: `adminmovie:category:${movie.id}:amateur:${page}` },
@@ -3443,7 +3529,8 @@ async function showAdminPanel(env, chatId, user) {
     ? Array.from({ length: Math.ceil(mainAdminButtons.length / 2) }, (_, index) => mainAdminButtons.slice(index * 2, index * 2 + 2))
     : [
         [{ text: tr(user, "adminPendingButton"), callback_data: "admin:pending" }, { text: tr(user, "adminMovieRequestsButton"), callback_data: "admin:movie_requests" }],
-        [{ text: "✏️ ویرایش راهنما", callback_data: "admin:edit_help" }, { text: tr(user, "backButton"), callback_data: "menu:open" }]
+        [{ text: "🎨 رنگ دکمه‌ها", callback_data: "admin:button_colors" }, { text: "✏️ ویرایش راهنما", callback_data: "admin:edit_help" }],
+        [{ text: tr(user, "backButton"), callback_data: "menu:open" }]
       ];
   await telegram(env, "sendMessage", { chat_id: chatId, text: textForPanel, reply_markup: { inline_keyboard: buttons } });
   await logAction(env, user.id, "admin_panel_open");
@@ -5669,8 +5756,8 @@ async function handleAdminCallback(env, callback, ctx) {
   }
   const data = callback.data;
   const chatId = callback.message.chat.id;
-  const limitedAdminActions = new Set(["admin:panel", "admin:back", "admin:pending", "admin:movie_requests", "admin:edit_help"]);
-  const allowedLimitedAdminAction = limitedAdminActions.has(data) || data.startsWith("admin:edit_help_lang:");
+  const limitedAdminActions = new Set(["admin:panel", "admin:back", "admin:pending", "admin:movie_requests", "admin:edit_help", "admin:button_colors"]);
+  const allowedLimitedAdminAction = limitedAdminActions.has(data) || data.startsWith("admin:edit_help_lang:") || data.startsWith("admin:button_color_target:") || data.startsWith("admin:button_color_set:");
   if (!isMainAdmin(env, userId) && !allowedLimitedAdminAction) {
     await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "⛔ This action is reserved for main admins.", show_alert: true });
     return;
@@ -6286,28 +6373,74 @@ async function handlePendingCallback(env, callback) {
     await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: tr("fa", "denied"), show_alert: true });
     return;
   }
-  const parts = callback.data.split(":");
+  const parts = String(callback.data || "").split(":");
   const action = parts[1];
   const movieId = parts[2];
+  const chatId = callback.message?.chat?.id || callback.from.id;
+  const messageId = callback.message?.message_id || null;
+
   if (action === "approve") {
-    const category = parts[3];
-    if (!MOVIE_CATEGORIES.has(String(category || ""))) {
-      await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "ابتدا نوع فیلم را انتخاب کنید.", show_alert: true });
-      await telegram(env, "sendMessage", {
-        chat_id: callback.message.chat.id,
-        text: "📂 این فیلم را در کدام آرشیو قرار بدهم؟",
-        reply_markup: {
-          inline_keyboard: [[
-            { text: "✅ فیلم آماتور", callback_data: `pending:approve:${movieId}:amateur` },
-            { text: "✅ فیلم حرفه‌ای", callback_data: `pending:approve:${movieId}:professional` }
-          ]]
-        }
-      });
+    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
+    await showPendingCategoryPicker(env, chatId, movieId, 0, messageId);
+    return;
+  }
+
+  if (action === "toggle") {
+    const categoryId = String(parts[3] || "");
+    const page = Number(parts[4] || 0);
+    const pending = await getPending(env);
+    const movie = pending.find(item => String(item.id) === String(movieId));
+    const customCategories = await getCustomCategories(env);
+    const valid = MOVIE_CATEGORIES.has(categoryId) || customCategories.some(item => String(item.id) === categoryId);
+    if (!movie || !valid) {
+      await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "❌ فیلم یا دسته‌بندی پیدا نشد.", show_alert: true });
       return;
     }
-    const movie = await approvePending(env, movieId, category);
-    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: movie ? "✅" : "❌" });
-    if (movie?.user_id) {
+    const selected = new Set(Array.isArray(movie.review_categories) ? movie.review_categories.map(String) : []);
+    if (selected.has(categoryId)) selected.delete(categoryId);
+    else selected.add(categoryId);
+    movie.review_categories = [...selected];
+    await savePending(env, pending);
+    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: selected.has(categoryId) ? "✅ اضافه شد" : "حذف شد" });
+    await showPendingCategoryPicker(env, chatId, movieId, page, messageId);
+    return;
+  }
+
+  if (action === "page") {
+    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
+    await showPendingCategoryPicker(env, chatId, movieId, Number(parts[3] || 0), messageId);
+    return;
+  }
+
+  if (action === "final") {
+    const pending = await getPending(env);
+    const review = pending.find(item => String(item.id) === String(movieId));
+    const selected = Array.isArray(review?.review_categories) ? review.review_categories.map(String) : [];
+    if (!selected.length) {
+      await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "ابتدا حداقل یک دسته‌بندی انتخاب کنید.", show_alert: true });
+      return;
+    }
+    const movie = await approvePending(env, movieId, selected);
+    if (!movie) {
+      await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "❌ تأیید انجام نشد؛ فیلم یا دسته‌ها پیدا نشدند.", show_alert: true });
+      return;
+    }
+    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "✅ فیلم تأیید و منتشر شد." });
+    if (messageId) {
+      const categoryLabels = await Promise.all(movie.categories.map(async id => {
+        if (id === "amateur") return "آماتور";
+        if (id === "professional") return "حرفه‌ای";
+        const category = await findCustomCategory(env, id);
+        return category ? customCategoryLabel(category, "fa") : id;
+      }));
+      await telegram(env, "editMessageText", {
+        chat_id: chatId,
+        message_id: messageId,
+        text: `✅ فیلم با موفقیت تأیید شد.\n\nدسته‌ها: ${categoryLabels.join("، ")}`,
+        reply_markup: { inline_keyboard: [] }
+      }).catch(() => {});
+    }
+    if (movie.user_id) {
       const targetUser = await getUser(env, movie.user_id);
       await ensureLanguageDictionary(env, targetUser.language);
       await telegram(env, "sendMessage", {
@@ -6315,12 +6448,21 @@ async function handlePendingCallback(env, callback) {
         text: tr(targetUser, movie.limit_unlocked_approved ? "limitUnlocked" : "pendingApproved")
       }).catch(() => {});
     }
-    await logAction(env, callback.from.id, "pending_approved", { movie_id: movieId, category });
+    await logAction(env, callback.from.id, "pending_approved", { movie_id: movieId, categories: movie.categories });
     return;
   }
+
   if (action === "reject") {
     const movie = await rejectPending(env, movieId);
-    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: movie ? "❌" : "❌" });
+    await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: movie ? "❌ مورد رد شد." : "❌ مورد پیدا نشد." });
+    if (messageId) {
+      await telegram(env, "editMessageText", {
+        chat_id: chatId,
+        message_id: messageId,
+        text: movie ? "❌ این مورد رد شد." : "❌ این مورد دیگر در صف بررسی نیست.",
+        reply_markup: { inline_keyboard: [] }
+      }).catch(() => {});
+    }
     if (movie?.user_id) {
       const targetUser = await getUser(env, movie.user_id);
       await ensureLanguageDictionary(env, targetUser.language);
@@ -6332,15 +6474,15 @@ async function handlePendingCallback(env, callback) {
     await logAction(env, callback.from.id, "pending_rejected", { movie_id: movieId });
     return;
   }
+
   if (action === "view") {
     const list = await getPending(env);
     const movie = list.find(item => String(item.id) === String(movieId));
     await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
-    if (movie) await sendRawMovie(env, callback.message.chat.id, movie);
+    if (movie) await sendRawMovie(env, chatId, movie);
     return;
   }
 }
-
 async function handleRequestCallback(env, callback) {
   const user = await ensureUser(env, callback.from);
   const parts = String(callback.data || "").split(":");
@@ -6465,7 +6607,7 @@ async function startUpdateAnnouncementIfNeeded(env) {
     const response = await stub.fetch("https://movie-deletion.internal/update-announcement/start", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ build_id: BOT_BUILD_ID, text: UPDATE_NOTICE_TEXT })
+      body: JSON.stringify({ build_id: BOT_BUILD_ID, text: UPDATE_NOTICE_TEXT, audience: UPDATE_NOTICE_AUDIENCE })
     });
     if (!response.ok) throw new Error(`Update announcement scheduler returned HTTP ${response.status}`);
     const result = await response.json().catch(() => ({}));
@@ -6499,17 +6641,24 @@ export class MovieDeletionScheduler {
       try { body = await request.json(); } catch { return new Response("Invalid JSON", { status: 400 }); }
       const buildId = String(body?.build_id || "").slice(0, 120);
       const messageText = String(body?.text || UPDATE_NOTICE_TEXT).slice(0, 1000);
+      const audience = body?.audience === "admins" ? "admins" : "users";
       if (!buildId) return new Response("Missing build_id", { status: 400 });
       const activeBroadcast = await this.state.storage.get("update:broadcast");
       if (activeBroadcast && !activeBroadcast.done) {
         return Response.json({ ok: false, error: "A broadcast is already in progress." }, { status: 409 });
       }
       const previousBuildId = await this.state.storage.get("update:last_build_id");
-      if (previousBuildId === buildId) return Response.json({ ok: true, alreadyStarted: true });
+      if (previousBuildId === buildId) return Response.json({ ok: true, alreadyStarted: true, audience });
       await this.state.storage.put("update:last_build_id", buildId);
+      if (audience === "admins") {
+        await notifyAllAdmins(this.env, messageText);
+        console.log("Admin-only update notice delivered:", buildId);
+        return Response.json({ ok: true, started: true, audience: "admins" }, { status: 202 });
+      }
       await this.state.storage.put("update:broadcast", {
         build_id: buildId,
         text: messageText,
+        audience: "users",
         cursor: null,
         sent: 0,
         failed: 0,
@@ -6517,7 +6666,7 @@ export class MovieDeletionScheduler {
         done: false
       });
       await this.state.storage.setAlarm(Date.now() + 500);
-      return Response.json({ ok: true, started: true }, { status: 202 });
+      return Response.json({ ok: true, started: true, audience: "users" }, { status: 202 });
     }
     if (request.method === "POST" && url.pathname === "/update-image-broadcast/start") {
       let body;
@@ -6752,3 +6901,4 @@ export default {
   }
 }; 
    
+
