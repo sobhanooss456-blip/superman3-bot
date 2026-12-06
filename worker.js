@@ -1,4 +1,4 @@
-const BOT_BUILD_ID = "superman-2026-12-05-photo-batch-per-button-colors-v3";
+const BOT_BUILD_ID = "superman-2026-12-06-main-owner-detection-v1";
 const UPDATE_NOTICE_TEXT = "🎉 SUPER MAN has been updated!\n\nThank you for being with us. To explore the latest improvements and features, please send /start to the bot. We hope you enjoy the updated experience.";
 const USER_LAST_ACTIVE_WRITE_INTERVAL = 15 * 60 * 1000;
 const MOVIE_COOLDOWN = 0;
@@ -391,26 +391,43 @@ function randomId() {
 
 const BUILTIN_MAIN_ADMIN_IDS = ["7317243304", "7178823419"];
 
-// Optional Worker variables:
-// ADMIN_ID            - legacy primary admin ID (kept for compatibility)
-// MAIN_ADMIN_IDS      - comma/space-separated additional main admin IDs
-// SUPER_MNAVIEW_BOT_ID - numeric ID of the companion bot (not its @username)
+// Configure OWNER_ID in Cloudflare Worker Variables with the owner's numeric
+// Telegram user ID. The aliases below keep older deployments compatible.
+// Supported variables: OWNER_ID, OWNER_TELEGRAM_ID, PRIMARY_OWNER_ID,
+// PRIMARY_ADMIN_ID, MAIN_ADMIN_ID, ADMIN_ID, MAIN_ADMIN_IDS,
+// SUPER_MANVIEW_BOT_ID (legacy typo alias), SUPER_MNAVIEW_BOT_ID.
+function normalizeTelegramAdminId(value) {
+  const id = String(value ?? "").trim();
+  return /^\d{5,15}$/.test(id) && Number.isSafeInteger(Number(id)) && Number(id) > 0
+    ? id
+    : null;
+}
+
 function getMainAdminIds(env = {}) {
-  const configured = [env.ADMIN_ID, env.MAIN_ADMIN_IDS, env.SUPER_MNAVIEW_BOT_ID];
-  const ids = [...BUILTIN_MAIN_ADMIN_IDS];
+  const configured = [
+    env.OWNER_ID,
+    env.OWNER_TELEGRAM_ID,
+    env.PRIMARY_OWNER_ID,
+    env.PRIMARY_ADMIN_ID,
+    env.MAIN_ADMIN_ID,
+    env.ADMIN_ID,
+    env.MAIN_ADMIN_IDS,
+    env.SUPER_MANVIEW_BOT_ID,
+    env.SUPER_MNAVIEW_BOT_ID
+  ];
+  const ids = new Set(BUILTIN_MAIN_ADMIN_IDS);
   for (const value of configured) {
-    for (const candidate of String(value || "").split(/[\s,;]+/)) {
-      const id = candidate.trim();
-      if (/^\d{5,15}$/.test(id) && Number.isSafeInteger(Number(id)) && Number(id) > 0) {
-        ids.push(id);
-      }
+    for (const candidate of String(value ?? "").split(/[\s,;]+/)) {
+      const id = normalizeTelegramAdminId(candidate);
+      if (id) ids.add(id);
     }
   }
-  return [...new Set(ids)];
+  return [...ids];
 }
 
 function isMainAdmin(env, userId) {
-  return getMainAdminIds(env).includes(String(userId));
+  const id = normalizeTelegramAdminId(userId);
+  return Boolean(id && getMainAdminIds(env).includes(id));
 }
 
 async function notifyMainAdmins(env, text) {
@@ -5179,6 +5196,24 @@ async function handleMessage(env, message, ctx) {
   if (activityNow - Number(user.last_active || 0) >= USER_LAST_ACTIVE_WRITE_INTERVAL) {
     user.last_active = activityNow;
     await saveUser(env, user);
+  }
+
+  if (
+    message.chat?.type === "private" &&
+    message.text &&
+    /^\/myid(?:@\w+)?$/i.test(message.text.trim())
+  ) {
+    const mainAdmin = isMainAdmin(env, user.id);
+    const anyAdmin = await isAnyAdmin(env, user.id);
+    const role = mainAdmin ? "👑 مدیر اصلی" : anyAdmin ? "🛡️ مدیر عادی" : "👤 کاربر عادی";
+    const ownerSetupHint = mainAdmin
+      ? "✅ شناسهٔ شما در فهرست مدیران اصلی ثبت شده است."
+      : "برای تبدیل این حساب به مدیر اصلی، متغیر OWNER_ID را در تنظیمات Cloudflare Worker برابر همین شناسه قرار دهید و Worker را Deploy کنید.";
+    await telegram(env, "sendMessage", {
+      chat_id: message.chat.id,
+      text: `🆔 شناسه عددی تلگرام شما: ${user.id}\nوضعیت دسترسی: ${role}\n\n${ownerSetupHint}`
+    });
+    return;
   }
 
   if (user.blocked && !isMainAdmin(env, user.id)) {
