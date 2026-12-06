@@ -1,5 +1,5 @@
-const BOT_BUILD_ID = "superman-2026-12-06-review-captions-colors-v2";
-const UPDATE_NOTICE_TEXT = "🎉 SUPER MAN has been updated!\n\nThank you for being with us. To explore the latest improvements and features, please send /start to the bot. We hope you enjoy the updated experience.";
+const BOT_BUILD_ID = "superman-2026-12-06-owner-color-caption-v3";
+const UPDATE_NOTICE_TEXT = "🎉 🦸‍♂️ SUPER MAN has been updated!\n\nThank you for being with us. To explore the latest improvements and features, please send /start to the bot. We hope you enjoy the updated experience💚.";
 // Use "users" when a release changes user-facing features; use "admins" for admin-only releases.
 // This release changes the movie captions and visible links, so users should be notified.
 const UPDATE_NOTICE_AUDIENCE = "users";
@@ -114,7 +114,7 @@ let buttonColorCache = { value: "auto", loadedAt: 0, pending: null };
 let buttonColorOverridesCache = { value: {}, loadedAt: 0, pending: null };
 
 function getButtonColorKey(button) {
-  const callback = String(button?.callback_data || "");
+  const callback = String(button && typeof button === "object" ? button.callback_data || "" : "");
   const callbackRules = [
     [/^movie:again:/, "movie_again"],
     [/^movie:fav:add:/, "movie_favorite_add"],
@@ -188,9 +188,9 @@ function getButtonColorKey(button) {
     if (/^(?:back|cancel|close|admin:)/.test(callback)) return "admin_other";
   }
 
-  const text = String(button?.text || "").trim();
+  const text = String(typeof button === "string" ? button : button?.text || "").trim();
   // The channel join URL is also a 📢 button, but it is distinct from advertising.
-  if (button?.url && /t\.me\//i.test(String(button.url))) return "membership_join";
+  if (button && typeof button === "object" && button.url && /t\.me\//i.test(String(button.url))) return "membership_join";
   if (text.startsWith("🎬")) return "get_movie";
   if (text.startsWith("📤")) return "submit_movie";
   if (text.startsWith("🌐")) return "change_language";
@@ -264,8 +264,9 @@ function setCachedGlobalButtonColor(value) {
 function colorizeKeyboardRows(rows, globalColor = "auto", overrides = {}) {
   if (!Array.isArray(rows)) return rows;
   return rows.map(row => Array.isArray(row) ? row.map(button => {
-    const styled = keyboardButtonStyle(button);
-    const key = getButtonColorKey(button);
+    const source = typeof button === "string" ? { text: button } : button;
+    const styled = keyboardButtonStyle(source);
+    const key = getButtonColorKey(source);
     const selected = (key && overrides[key]) || globalColor;
     if (!selected || selected === "auto" || !BUTTON_COLOR_STYLE[selected]) return styled;
     return { ...styled, style: BUTTON_COLOR_STYLE[selected] };
@@ -392,7 +393,8 @@ function randomId() {
   return `${now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 }
 
-const BUILTIN_MAIN_ADMIN_IDS = ["7317243304"];
+const MAHDI_OWNER_TELEGRAM_ID = "7178823419";
+const BUILTIN_MAIN_ADMIN_IDS = [MAHDI_OWNER_TELEGRAM_ID, "7317243304"];
 
 // Configure OWNER_ID in Cloudflare Worker Variables with the owner's numeric
 // Telegram user ID. The aliases below keep older deployments compatible.
@@ -430,6 +432,9 @@ function getMainAdminIds(env = {}) {
 
 function isMainAdmin(env, userId) {
   const id = normalizeTelegramAdminId(userId);
+  // The bot owner is hard-coded as a permanent main admin. KV/admin-list changes
+  // and Cloudflare variable mistakes must never demote this account.
+  if (id === MAHDI_OWNER_TELEGRAM_ID) return true;
   return Boolean(id && getMainAdminIds(env).includes(id));
 }
 
@@ -1533,7 +1538,7 @@ async function approvedAdmins(env) {
 }
 
 async function isAnyAdmin(env, userId) {
-  if (isMainAdmin(env, userId)) return true;
+  if (String(userId) === MAHDI_OWNER_TELEGRAM_ID || isMainAdmin(env, userId)) return true;
   const list = await approvedAdmins(env);
   return list.includes(String(userId));
 }
@@ -2052,7 +2057,8 @@ async function buildMovieCaption(env, movie, user, { includeDeleteNotice = true,
     `⭐ ${escapeHtmlText(tr(user, "movieRatingLabel"))}: ${info.average ? info.average.toFixed(1) : "0.0"}/5`,
     `👥 ${escapeHtmlText(tr(user, "movieVotesLabel"))}: ${Number(info.count || 0)}`,
     "",
-    '<a href="https://t.me/superman456bot">𝗦𝘂𝗽𝗲𝗿 𝗠𝗮𝗻</a> .= <a href="https://t.me/Super_Pump2">𝗣𝘂𝗠𝗽</a>'
+    '🤖 <a href="https://t.me/superman456bot">𝗦𝘂𝗽𝗲𝗿 𝗠𝗮𝗻</a>',
+    '📢 <a href="https://t.me/Super_Pump2">𝗣𝘂𝗠𝗽</a>'
   ];
   const fixedContent = fixedLines.join("\n");
   const notice = includeDeleteNotice ? escapeHtmlText(mediaDeleteNotice(user, movie)) : "";
@@ -5294,7 +5300,7 @@ async function handleMessage(env, message, ctx) {
     const anyAdmin = await isAnyAdmin(env, user.id);
     const role = mainAdmin ? "👑 مدیر اصلی" : anyAdmin ? "🛡️ مدیر عادی" : "👤 کاربر عادی";
     const ownerSetupHint = mainAdmin
-      ? "✅ شناسهٔ شما در فهرست مدیران اصلی ثبت شده است."
+      ? "✅ دسترسی مدیر اصلی برای این حساب به‌صورت دائمی در کد ربات فعال است."
       : "برای تبدیل این حساب به مدیر اصلی، متغیر OWNER_ID را در تنظیمات Cloudflare Worker برابر همین شناسه قرار دهید و Worker را Deploy کنید.";
     await telegram(env, "sendMessage", {
       chat_id: message.chat.id,
@@ -6901,4 +6907,3 @@ export default {
   }
 }; 
    
-
