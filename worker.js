@@ -392,7 +392,7 @@ function randomId() {
   return `${now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 }
 
-const BUILTIN_MAIN_ADMIN_IDS = ["7317243304", "7178823419"];
+const BUILTIN_MAIN_ADMIN_IDS = ["7317243304"];
 
 // Configure OWNER_ID in Cloudflare Worker Variables with the owner's numeric
 // Telegram user ID. The aliases below keep older deployments compatible.
